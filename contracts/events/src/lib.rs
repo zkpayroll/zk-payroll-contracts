@@ -2309,7 +2309,10 @@ pub fn emit_fallback_funding_source_removed(e: &Env) {
 
 /// Emitted when a settlement receipt reference is consumed to finalize a run
 /// (#1169). The receipt reference itself is deliberately not emitted.
-pub fn emit_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
+///
+/// Distinct from [`emit_settlement_receipt_consumed`], which is the
+/// company/period-level receipt event emitted by the payment executor.
+pub fn emit_run_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
     publish(
         e,
         (

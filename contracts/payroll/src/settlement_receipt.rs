@@ -90,6 +90,6 @@ pub fn consume_settlement_receipt(
     e.storage()
         .persistent()
         .set(&SettlementReceiptKey::Consumed(receipt.clone()), &run_id);
-    payroll_events::emit_settlement_receipt_consumed(e, run_id, e.ledger().timestamp());
+    payroll_events::emit_run_settlement_receipt_consumed(e, run_id, e.ledger().timestamp());
     Ok(())
 }
