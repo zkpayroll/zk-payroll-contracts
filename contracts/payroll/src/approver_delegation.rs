@@ -14,8 +14,11 @@
 //!   new one.
 //! - **Bounded duration.** Duration must be > 0 and <= 30 days in seconds.
 //! - **Expiry is checked on read.** Expired delegations are treated as absent
-//!   rather than stored forever; callers should revoke expired delegations to
+//!   rather than stored forever; anyone may call [`expire_delegation`] to
 //!   reclaim storage, but they are never enforced after expiry.
+//! - **Expiry is observable (#1183).** Clearing or overwriting an expired
+//!   record emits `("payroll", "delegation_expired")` with only the delegator
+//!   and the expiry timestamp.
 //!
 //! Privacy: only addresses, timestamps, and a short reason string are stored
 //! or emitted. No salary amounts, employee identities, commitment hashes, or
@@ -147,7 +150,8 @@ pub fn delegate_approver(
                 DelegationError::AlreadyDelegated.code()
             );
         }
-        // Expired delegation — allow overwrite
+        // Expired delegation: record its expiry before it is overwritten (#1183).
+        payroll_events::emit_delegation_expired(e, existing.delegator, existing.expires_at);
     }
 
     let expires_at = now.saturating_add(duration_seconds);
@@ -194,6 +198,28 @@ pub fn revoke_delegation(e: &Env, delegator: Address) {
         ),
         (delegator,),
     );
+}
+
+/// Clear an expired delegation for `delegator` and emit
+/// `("payroll", "delegation_expired")` with `(delegator, expires_at)` (#1183).
+///
+/// Permissionless: anyone may prune an expired record, because an expired
+/// delegation already grants no authority. Returns `true` when a record was
+/// cleared and `false` when there is nothing to expire: no record exists, or
+/// the delegation is still active (`expires_at > now`), in which case storage
+/// is left untouched. The delegate and the reason string are not emitted.
+pub fn expire_delegation(e: &Env, delegator: Address) -> bool {
+    let key = DelegationKey::ActiveDelegation(delegator);
+    let record: ApproverDelegationRecord = match e.storage().persistent().get(&key) {
+        Some(r) => r,
+        None => return false,
+    };
+    if record.expires_at > e.ledger().timestamp() {
+        return false;
+    }
+    e.storage().persistent().remove(&key);
+    payroll_events::emit_delegation_expired(e, record.delegator, record.expires_at);
+    true
 }
 
 /// Return the active, non-expired delegation for `delegator`, if any.

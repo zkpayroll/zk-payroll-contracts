@@ -2252,3 +2252,49 @@ pub fn emit_fallback_funding_source_removed(e: &Env) {
         (),
     );
 }
+
+// ---------------------------------------------------------------------------
+// Privacy-safe payroll integrity events (#1169, #1175, #1183)
+//
+// These payloads carry only opaque run identifiers, counts, ledger timestamps,
+// and reviewer addresses that are already public through delegation events.
+// They never carry salary amounts, employee addresses, commitment hashes,
+// settlement receipt references, proof bytes, or free-form reason strings.
+// ---------------------------------------------------------------------------
+
+/// Emitted when a settlement receipt reference is consumed to finalize a run
+/// (#1169). The receipt reference itself is deliberately not emitted.
+pub fn emit_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "settlement_receipt_consumed"),
+        ),
+        (run_id, consumed_at),
+    );
+}
+
+/// Emitted when every commitment in a payroll batch has been verified as
+/// distinct (#1173, #1175). Only the run identifier and the number of checked
+/// commitments are published; no commitment hash or employee is emitted.
+pub fn emit_commitment_uniqueness_verified(e: &Env, run_id: u64, checked: u32) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "commitment_uniqueness_verified"),
+        ),
+        (run_id, checked),
+    );
+}
+
+/// Emitted when an expired approver delegation is observed and cleared
+/// (#1183). The delegate and the delegator's free-form reason are omitted.
+pub fn emit_delegation_expired(e: &Env, delegator: Address, expires_at: u64) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "delegation_expired")),
+        (delegator, expires_at),
+    );
+}
