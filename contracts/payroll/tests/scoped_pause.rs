@@ -4,8 +4,8 @@
 
 mod common;
 
-use payroll::PauseScope;
 use pause_manager::{PauseCategory, PauseManager, PauseManagerClient};
+use payroll::PauseScope;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{Address, Env};
 
