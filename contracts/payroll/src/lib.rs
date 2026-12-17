@@ -7099,9 +7099,10 @@ impl Payroll {
 
     /// Submit a payroll run draft, transitioning it to `Submitted`.
     ///
-    /// Only the admin may submit a draft.
+    /// Only the admin may submit a draft, and only while the company is active.
     pub fn submit_run_draft(e: Env, admin: Address, draft_id: u64) {
         Self::require_not_paused(&e);
+        Self::require_company_active(&e);
         let addrs: ContractAddresses = e
             .storage()
             .persistent()

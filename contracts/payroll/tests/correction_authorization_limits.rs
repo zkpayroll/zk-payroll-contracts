@@ -151,6 +151,27 @@ fn correction_count_ceiling_blocks_further_corrections() {
 }
 
 #[test]
+fn non_admin_cannot_amend_or_preflight_a_correction() {
+    let env = Env::default();
+    let (payroll, admin) = setup_payroll(&env);
+    let period = Symbol::new(&env, "auth_check");
+    let draft_id = payroll.create_run_draft(&admin, &1_000i128, &3u32, &period);
+    let stranger = Address::generate(&env);
+
+    assert!(payroll
+        .try_amend_run_draft(&stranger, &draft_id, &1_100i128, &3u32)
+        .is_err());
+    assert!(payroll
+        .try_check_draft_correction(&stranger, &draft_id, &1_100i128, &3u32)
+        .is_err());
+
+    let draft = payroll.get_run_draft(&draft_id);
+    assert_eq!(draft.total_amount, 1_000);
+    assert_eq!(draft.amendment_count, 0);
+    assert_eq!(payroll.get_correction_usage(&period), CorrectionUsage::ZERO);
+}
+
+#[test]
 fn correction_amount_ceiling_blocks_oversized_correction() {
     let env = Env::default();
     let (payroll, admin) = setup_payroll(&env);
