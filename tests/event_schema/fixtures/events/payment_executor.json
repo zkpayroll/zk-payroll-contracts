@@ -53,6 +53,17 @@
       { "name": "period", "type": "u32" }
     ]
   },
+  "payment_executor.SettlementReceiptConsumed": {
+    "schema_version": 1,
+    "topics": [
+      { "type": "Symbol", "value": "SettlementReceiptConsumed" },
+      { "type": "u64" }
+    ],
+    "data": [
+      { "name": "period", "type": "u32" },
+      { "name": "payment_count", "type": "u32" }
+    ]
+  },
   "payment_executor.AssetAllowedChanged": {
     "schema_version": 1,
     "topics": [{ "type": "Symbol", "value": "AssetAllowedChanged" }],
