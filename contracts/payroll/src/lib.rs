@@ -265,6 +265,19 @@ pub use recurring_schedule::{
     ScheduleTransitionError,
 };
 
+/// Settlement receipt replay prevention (#1169).
+pub mod settlement_receipt;
+pub use settlement_receipt::{
+    consume_settlement_receipt, is_settlement_receipt_consumed, validate_settlement_receipt,
+    SettlementReceiptError, SettlementReceiptKey,
+};
+
+/// Salary commitment uniqueness within a payroll batch (#1173, #1175).
+pub mod commitment_uniqueness;
+pub use commitment_uniqueness::{
+    has_duplicate_commitment, require_unique_commitments, CommitmentUniquenessError,
+};
+
 /// Settlement timeout recovery boundaries (#1093).
 pub mod settlement_timeout_recovery;
 pub use settlement_timeout_recovery::{
@@ -5449,13 +5462,24 @@ impl Payroll {
         let verifier = ProofVerifierClient::new(&e, &addrs.verifier);
         let commitment_client = SalaryCommitmentContractClient::new(&e, &addrs.commitment);
 
+        // Issue #1173: resolve every commitment up front and reject the batch
+        // before any proof or transfer if two entries share one commitment.
+        let mut commitments: Vec<BytesN<32>> = Vec::new(&e);
+        for employee in employees.iter() {
+            commitments.push_back(commitment_client.get_commitment(&employee).commitment);
+        }
+        if let Err(err) =
+            commitment_uniqueness::require_unique_commitments(&e, run_id, &commitments)
+        {
+            panic!("{}", err.message());
+        }
+
         for i in 0..count {
             let proof = proofs.get(i).unwrap();
             let amount = amounts.get(i).unwrap();
             let employee = employees.get(i).unwrap();
 
-            let commitment_struct = commitment_client.get_commitment(&employee);
-            let commitment = commitment_struct.commitment;
+            let commitment = commitments.get(i).unwrap();
 
             // Duplicate payout instruction detection: record this instruction
             // or reject it if it was already processed for this run.
@@ -5668,14 +5692,25 @@ impl Payroll {
         let verifier = ProofVerifierClient::new(&e, &addrs.verifier);
         let commitment_client = SalaryCommitmentContractClient::new(&e, &addrs.commitment);
 
+        // Issue #1173: resolve every commitment up front and reject the batch
+        // before any proof or transfer if two entries share one commitment.
+        let mut commitments: Vec<BytesN<32>> = Vec::new(&e);
+        for employee in employees.iter() {
+            commitments.push_back(commitment_client.get_commitment(&employee).commitment);
+        }
+        if let Err(err) =
+            commitment_uniqueness::require_unique_commitments(&e, run_id, &commitments)
+        {
+            panic!("{}", err.message());
+        }
+
         for i in 0..count {
             let proof = proofs.get(i).unwrap();
             let ref_id = proof_refs.get(i).unwrap();
             let amount = amounts.get(i).unwrap();
             let employee = employees.get(i).unwrap();
 
-            let commitment_struct = commitment_client.get_commitment(&employee);
-            let commitment = commitment_struct.commitment;
+            let commitment = commitments.get(i).unwrap();
 
             // Duplicate payout instruction detection: record this instruction
             // or reject it if it was already processed for this run.
@@ -6918,6 +6953,41 @@ impl Payroll {
                 "Correction request has expired: it was not amended within the configured window; call expire_correction_request and create a fresh draft"
             );
         }
+    }
+
+    /// Finalize a run as `Reconciled` against a settlement receipt (#1169).
+    ///
+    /// `receipt_ref` is the opaque 32-byte settlement evidence for the run.
+    /// It is consumed on success and rejected for every later call, so the
+    /// same evidence can never settle two runs. All of
+    /// `update_reconciliation_status`'s checks (admin auth, pause, final
+    /// state) apply. A rejected call consumes nothing. The receipt is never
+    /// emitted; the `settlement_receipt_consumed` event carries only
+    /// `(run_id, consumed_at)`.
+    pub fn finalize_settlement_with_receipt(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+        receipt_ref: BytesN<32>,
+    ) {
+        if let Err(err) = settlement_receipt::validate_settlement_receipt(&e, &receipt_ref) {
+            panic!("{}", err.message());
+        }
+        Self::update_reconciliation_status(
+            e.clone(),
+            admin,
+            run_id,
+            ReconciliationStatus::Reconciled,
+        );
+        if let Err(err) = settlement_receipt::consume_settlement_receipt(&e, run_id, &receipt_ref)
+        {
+            panic!("{}", err.message());
+        }
+    }
+
+    /// Return `true` iff `receipt_ref` has already settled a run (#1169).
+    pub fn is_settlement_receipt_consumed(e: Env, receipt_ref: BytesN<32>) -> bool {
+        settlement_receipt::is_settlement_receipt_consumed(&e, &receipt_ref)
     }
 
     /// Update the reconciliation status of a completed payroll run.
