@@ -16,6 +16,12 @@ The configured payroll admin cancels the run with
 cancellation removes the pending record, records `Cancelled`, releases exactly
 that run's internal lock, and leaves its nonce permanently consumed. It does
 not pay employees, change their commitments, or transfer treasury tokens.
+
+New integrations should use `cancel_payroll_run_with_code` with one of the
+stable `PayrollCancellationReasonCode` categories and may query the stored
+category with `get_cancelled_batch_reason_code`. The legacy symbol-based
+entrypoints remain available and store `Other` as their structured category.
+The cancellation event continues to omit both reason representations.
 Other pending runs and their locks remain intact.
 
 Cancellation does **not** call `treasury_isolation`. The admin or an explicitly

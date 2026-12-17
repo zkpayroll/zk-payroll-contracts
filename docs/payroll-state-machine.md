@@ -74,6 +74,7 @@ The payroll contract records canonical state for the on-chain lifecycle:
 | `update_reconciliation_status(Failed)` | Stores retryable `failed`. |
 | `transition_payroll_run_state` | Admin-only conformance hook that rejects forbidden transitions. |
 | `get_payroll_run_state` | Reads the canonical state for a run ID. |
+| `get_payroll_execution_state` | Returns the canonical state or `None` when the run ID is unknown. |
 
 The contract exposes `is_payroll_state_transition_allowed`,
 `is_payroll_state_terminal`, and `is_payroll_state_retryable` so tests and
@@ -108,6 +109,12 @@ asset, execution nonce, and expected payment count. The view returns only a
 Boolean. It returns `true` only for a failed checkpoint that has remaining
 payments; completed checkpoints and checkpoints at or beyond the payment count
 are not retryable.
+
+Indexers that need an auditable eligibility result can use
+`check_failed_payout_retry_eligibility`. It returns the same boolean and emits
+`failed_payout_retry_eligibility_checked` with only the opaque checkpoint
+identity, expected payment count, and result. The `is_...` entrypoint remains
+available for side-effect-free reads.
 
 When eligible, the admin calls `resume_failed_payout_retry` with the same
 checkpoint identity and the persisted checkpoint index. Then the operator

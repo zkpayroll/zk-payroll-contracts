@@ -4,33 +4,46 @@ Contract metadata digests are the on-chain anchor for off-chain payroll records.
 
 ## Digest Definition
 
-A metadata digest is a bytes value derived from the canonical serialization of a payroll's metadata. The contract treats the digest as opaque and only checks equality; it does not recompute it on-chain. The canonical form is defined by the off-chain payroll record and must be reproducible by any party verifying the payroll.
+The canonical input is `PayrollMetadataPreimage`:
 
-Properties of a valid digest:
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | `u32` | Version of the metadata schema. |
+| `period` | `Symbol` | Payroll period label. |
+| `company_id` | `BytesN<32>` | Opaque company identifier. |
+| `employee_batch_hash` | `BytesN<32>` | Digest of the canonical employee-batch data. |
+| `commitment_root` | `BytesN<32>` | Root digest of the associated commitment references. |
 
-- Deterministic: the same metadata always produces the same digest.
-- Collection-stable: field ordering is fixed by the canonical form, not by insertion order.
-- Unique per payroll version: any meaningful change to metadata yields a different digest.
+`compute_payroll_metadata_hash` hashes the bytes
+`"zk-payroll-metadata-v1" || XDR(PayrollMetadataPreimage)` with SHA-256. XDR
+fixes field ordering and encoding; the domain separator prevents this digest
+from being confused with hashes used by other payroll features. SDKs should
+construct this contract type and call the helper rather than concatenating
+fields or selecting a separate serialization.
 
 ## Creation Path
 
-1. The caller builds the payroll metadata off-chain and serializes it in the canonical form.
-2. The caller computes the digest over the canonical bytes.
-3. The caller submits the payroll creation with the digest as a parameter.
-4. The contract stores the digest with the payroll record.
+1. The caller builds a `PayrollMetadataPreimage` using the canonical field values.
+2. The caller invokes `commit_payroll_metadata`, which computes and pre-commits
+   the digest in one call. `compute_payroll_metadata_hash` is available for
+   read-only client-side verification.
+3. The caller binds the committed digest to the run with `set_run_metadata`.
 
-A payroll created with a digest that does not match the metadata the caller claims to have used is not detectable on-chain at creation time, because the contract never sees the metadata itself. Integritors must therefore persist the canonical metadata alongside the digiest so that audits and settlement can reverify it.
+A caller can recompute the digest on-chain or off-chain from the same
+`PayrollMetadataPreimage`. The preimage remains off-chain; only the digest is
+stored, so sensitive payroll records are not exposed.
 
 ## Update Path
 
-When payroll metadata changes, the digest must be updated in the same transaction as the metadata change is acknowledged off-chain. The update path is:
+Metadata is bound through the pre-commit flow:
 
-1. Build the new canonical metadata bytes.
-2. Compute the new digest.
-3. Submit the metadata update with the new digest.
-4. The contract replaces the stored digest with the new value.
+1. Construct the canonical preimage.
+2. Call `commit_payroll_metadata` to hash and pre-commit it.
+3. Bind it to the payroll run with `set_run_metadata`.
 
-The previous digest is not retained by the contract. Integritors that need a history of metadata versions must record the digest history off-chain and include it in audit materials.
+The commit is one-time-use and cannot be rebound. The previous digest is not
+retained by the contract; integrators that need a history of metadata versions
+must record the digest history off-chain and include it in audit materials.
 
 ## Audit References
 
@@ -40,7 +53,7 @@ Audit records reference the digest that was effective at the time of the audited
 
 Settlement verifies that the digest supplied by the settlement caller matches the digest stored for the payroll. If the digests match, settlement proceeds. If they do not match, settlement fails with a metadata digest mismatch error and no funds are moved.
 
-The failure is deterministic: the same payroll and the same wrong digest always produce the same rejection, and a correct digest always passes the check. This allows integritors to retry settlement with the correct digest without changing any on-chain state.
+The failure is deterministic: the same payroll and the same wrong digest always produce the same rejection, and a correct digest always passes the check. This allows integrators to retry settlement with the correct digest without changing any on-chain state.
 
 ## Consistent Cases
 
@@ -60,7 +73,7 @@ A test must confirm that mismatched digests fail predictably:
 - An audit record that references a superseded digest for a current action fails verification.
 - A digest computed from non-canonical metadata bytes does not match the canonical digest.
 
-## Integritor Expectations
+## Integrator Expectations
 
 Integrators must:
 

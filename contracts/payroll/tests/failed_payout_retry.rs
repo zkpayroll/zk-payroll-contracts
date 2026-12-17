@@ -2,7 +2,10 @@
 
 use ::token::Token;
 use payroll::{BatchCheckpointState, PayrollClient};
-use soroban_sdk::{testutils::Address as _, Address, BytesN, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Events},
+    Address, BytesN, Env,
+};
 
 fn setup(env: &Env) -> (Address, PayrollClient<'_>) {
     env.mock_all_auths();
@@ -55,13 +58,15 @@ fn failed_incomplete_payout_checkpoint_can_be_explicitly_resumed() {
         &BatchCheckpointState::Failed,
     );
 
-    assert!(client.is_failed_payout_retry_eligible(
+    let event_count = env.events().all().events().len();
+    assert!(client.check_failed_payout_retry_eligibility(
         &employer,
         &batch_root,
         &asset,
         &execution_nonce,
         &2,
     ));
+    assert_eq!(env.events().all().events().len(), event_count + 1);
     assert!(client.resume_failed_payout_retry(
         &admin,
         &employer,
@@ -76,13 +81,15 @@ fn failed_incomplete_payout_checkpoint_can_be_explicitly_resumed() {
         client.get_batch_execution_checkpoint(&employer, &batch_root, &asset, &execution_nonce);
     assert_eq!(resumed.state, BatchCheckpointState::Resumed);
     assert!(!resumed.failed);
-    assert!(!client.is_failed_payout_retry_eligible(
+    let event_count = env.events().all().events().len();
+    assert!(!client.check_failed_payout_retry_eligibility(
         &employer,
         &batch_root,
         &asset,
         &execution_nonce,
         &2,
     ));
+    assert_eq!(env.events().all().events().len(), event_count + 1);
 }
 
 #[test]

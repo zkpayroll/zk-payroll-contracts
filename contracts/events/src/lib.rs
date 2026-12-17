@@ -396,6 +396,35 @@ pub fn emit_batch_checkpoint_updated(
     );
 }
 
+/// Emitted when a caller checks whether an incomplete failed payout can be
+/// retried. The payload contains only opaque execution identifiers and a
+/// boolean result.
+pub fn emit_failed_payout_retry_eligibility_checked(
+    e: &Env,
+    employer: Address,
+    batch_root: BytesN<32>,
+    asset: Address,
+    execution_nonce: BytesN<32>,
+    expected_payment_count: u32,
+    eligible: bool,
+) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "failed_payout_retry_eligibility_checked"),
+        ),
+        (
+            employer,
+            batch_root,
+            asset,
+            execution_nonce,
+            expected_payment_count,
+            eligible,
+        ),
+    );
+}
+
 /// Emitted when a batch checkpoint is resumed after an interruption.
 pub fn emit_batch_checkpoint_resumed(
     e: &Env,
