@@ -863,6 +863,24 @@ pub fn emit_executor_payment_processed(
     );
 }
 
+/// Emitted when `execute_batch_with_receipt` settles a batch and consumes its
+/// settlement receipt.
+///
+/// The payload is limited to the company, period and number of payments
+/// settled. The receipt ID, employee addresses and amounts are deliberately
+/// excluded: receipt IDs are opaque idempotency handles that could otherwise be
+/// correlated with off-chain settlement records.
+///
+/// A rejected replay emits nothing: the call fails, so Soroban discards any
+/// events it would have published.
+pub fn emit_settlement_receipt_consumed(e: &Env, company_id: u64, period: u32, payment_count: u32) {
+    publish(
+        e,
+        (Symbol::new(e, "SettlementReceiptConsumed"), company_id),
+        (period, payment_count),
+    );
+}
+
 /// Emitted when withholding configuration is set or updated for a company (issue #538).
 ///
 /// No rate values or recipient addresses are included in the event payload to
@@ -2232,6 +2250,33 @@ pub fn emit_treasury_reserve_authorizer_removed(e: &Env, company_id: u64, author
         e,
         (payroll_topic(), Symbol::new(e, "treas_auth_rem")),
         (company_id, authorizer),
+    );
+}
+
+/// `authority` value of `treas_rel_authd`: the contract admin approved the
+/// release.
+pub const RESERVE_AUTHORITY_ADMIN: u32 = 0;
+
+/// `authority` value of `treas_rel_authd`: an address granted reserve
+/// authority for the company approved the release.
+pub const RESERVE_AUTHORITY_COMPANY: u32 = 1;
+
+/// Emitted when a treasury reserve release is authorized (#1187).
+///
+/// Records who approved the release and under which authority so auditors
+/// can follow reserve reductions without another lookup. The payload is
+/// `(company_id, authorizer, authority)` only: no amount, balance, salary,
+/// employee, or proof data.
+pub fn emit_treasury_reserve_release_authorized(
+    e: &Env,
+    company_id: u64,
+    authorizer: Address,
+    authority: u32,
+) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "treas_rel_authd")),
+        (company_id, authorizer, authority),
     );
 }
 

@@ -244,6 +244,36 @@ fn case_asset_allowed_changed(env: &Env, cid: &Address, out: &mut SchemaMap) {
     );
 }
 
+fn case_settlement_receipt_consumed(env: &Env, cid: &Address, out: &mut SchemaMap) {
+    let company_id: u64 = 12;
+    let period: u32 = 4;
+    let payment_count: u32 = 3;
+    env.as_contract(cid, || {
+        payroll_events::emit_settlement_receipt_consumed(env, company_id, period, payment_count);
+    });
+    let (_, topics, data) = last_event(env);
+    let expected_topics: SVec<Val> =
+        (Symbol::new(env, "SettlementReceiptConsumed"), company_id).into_val(env);
+    assert_eq!(
+        topics, expected_topics,
+        "payment_executor.SettlementReceiptConsumed topics changed"
+    );
+    let decoded: (u32, u32) = data.try_into_val(env).unwrap();
+    assert_eq!(
+        decoded,
+        (period, payment_count),
+        "payment_executor.SettlementReceiptConsumed payload changed"
+    );
+    out.insert(
+        "payment_executor.SettlementReceiptConsumed".to_string(),
+        EventSchema {
+            schema_version: 1,
+            topics: vec![sym("SettlementReceiptConsumed"), dynamic("u64")],
+            data: vec![field("period", "u32"), field("payment_count", "u32")],
+        },
+    );
+}
+
 #[test]
 fn payment_executor_events_match_fixture() {
     let (env, cid) = new_env();
@@ -256,6 +286,7 @@ fn payment_executor_events_match_fixture() {
     case_period_closed(&env, &cid, &mut observed);
     case_period_reopened(&env, &cid, &mut observed);
     case_executor_payment_processed(&env, &cid, &mut observed);
+    case_settlement_receipt_consumed(&env, &cid, &mut observed);
     case_asset_allowed_changed(&env, &cid, &mut observed);
 
     assert_matches_fixture(

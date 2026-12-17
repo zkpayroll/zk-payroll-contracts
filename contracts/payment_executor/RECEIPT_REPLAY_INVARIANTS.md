@@ -18,7 +18,13 @@ If a batch fails validation or an individual payment fails, the receipt is not r
 
 `is_settlement_receipt_used` returns only a boolean. Receipt ids are never emitted in events, and the rejection error is a stable integer with no salary, employee, or proof data.
 
-**Enforcement point:** `is_settlement_receipt_used`.
+**Enforcement point:** `is_settlement_receipt_used`, `validate_settlement_receipt`.
+
+## R5: Consumption is announced without the receipt id
+
+A successful call emits one `SettlementReceiptConsumed` event with topics `(SettlementReceiptConsumed, company_id)` and data `(period, payment_count)`. A rejected replay fails the call, so no event is published for it.
+
+**Enforcement point:** `execute_batch_with_receipt`, after the receipt marker is written.
 
 ## R4: Receipt ids are opaque
 
@@ -29,4 +35,5 @@ All-zero and otherwise arbitrary receipt ids are treated like any other identifi
 ## Test coverage
 
 - `contracts/payment_executor/tests/settlement_receipt_uniqueness.rs`: first use, duplicate rejection, global uniqueness across companies and periods, failed-batch retry, zero-id opacity, and pre-validation failure.
+- `contracts/payment_executor/tests/settlement_receipt_replay_events.rs`: preflight validation, consumption event shape and privacy, no event on replay or failed batches, and batch-size boundaries.
 - `contracts/payment_executor/tests/retry_invariant_tests.rs`: idempotency and partial-failure retry behavior.

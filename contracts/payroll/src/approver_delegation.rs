@@ -218,6 +218,48 @@ pub fn get_active_delegation(e: &Env, delegator: &Address) -> Option<ApproverDel
     }
 }
 
+/// Require that `delegate` currently holds `delegator`'s approval authority
+/// (#1181).
+///
+/// Requires `delegate.require_auth()` and returns the live delegation record.
+/// Panics with:
+/// - `DelegationError::NotAuthorized` when `delegator` has no delegation or
+///   it names a different delegate;
+/// - `DelegationError::DelegationExpired` when the delegation exists but
+///   `now >= expires_at`.
+///
+/// Panic messages carry only the error code, never addresses, the reason
+/// string, or any payroll data.
+pub fn require_delegate_authority(
+    e: &Env,
+    delegator: &Address,
+    delegate: &Address,
+) -> ApproverDelegationRecord {
+    delegate.require_auth();
+
+    let key = DelegationKey::ActiveDelegation(delegator.clone());
+    let record = match e
+        .storage()
+        .persistent()
+        .get::<DelegationKey, ApproverDelegationRecord>(&key)
+    {
+        Some(record) if record.delegate == *delegate => record,
+        _ => panic!(
+            "Delegated authority not held: no delegation names this delegate (DelegationError::{})",
+            DelegationError::NotAuthorized.code()
+        ),
+    };
+
+    if record.expires_at <= e.ledger().timestamp() {
+        panic!(
+            "Delegated authority has expired: the delegator must create a new delegation (DelegationError::{})",
+            DelegationError::DelegationExpired.code()
+        );
+    }
+
+    record
+}
+
 /// Resolve the effective approver for `approver`.
 ///
 /// If `approver` has an active, non-expired delegation, returns the delegate.
