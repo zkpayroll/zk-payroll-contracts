@@ -2235,6 +2235,33 @@ pub fn emit_treasury_reserve_authorizer_removed(e: &Env, company_id: u64, author
     );
 }
 
+/// `authority` value of `treas_rel_authd`: the contract admin approved the
+/// release.
+pub const RESERVE_AUTHORITY_ADMIN: u32 = 0;
+
+/// `authority` value of `treas_rel_authd`: an address granted reserve
+/// authority for the company approved the release.
+pub const RESERVE_AUTHORITY_COMPANY: u32 = 1;
+
+/// Emitted when a treasury reserve release is authorized (#1187).
+///
+/// Records who approved the release and under which authority so auditors
+/// can follow reserve reductions without another lookup. The payload is
+/// `(company_id, authorizer, authority)` only: no amount, balance, salary,
+/// employee, or proof data.
+pub fn emit_treasury_reserve_release_authorized(
+    e: &Env,
+    company_id: u64,
+    authorizer: Address,
+    authority: u32,
+) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "treas_rel_authd")),
+        (company_id, authorizer, authority),
+    );
+}
+
 /// Emitted when a fallback funding source is configured (#787).
 pub fn emit_fallback_funding_source_set(e: &Env, treasury: Address, token: Address) {
     publish(
