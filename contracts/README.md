@@ -202,6 +202,11 @@ call and **keeps the lock in place**.
 - Retired values stay permanently reserved (issue #242): a value that has ever
   been bound to an employee can never be re-bound, so a settled payroll record
   always resolves to exactly one commitment revision.
+- Uniqueness is global: two employees cannot hold the same value even when
+  their salaries match. `compute_commitment` is deterministic in
+  `(salary, blinding_factor)`, so use a fresh blinding factor per employee.
+  `is_commitment_in_use(commitment)` is a read-only preflight that reports
+  whether a value is reserved without revealing which employee holds it.
 - `version` keeps increasing monotonically across both rotations and updates,
   so audit tooling can order commitment revisions.
 
