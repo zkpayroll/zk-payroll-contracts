@@ -46,9 +46,17 @@ transfer occurred. Callers must authenticate receipts and expected payouts.
 The report does not update a run or call `update_reconciliation_status`.
 Only hashes/references are supplied, never plaintext salary amounts.
 
+`validate_transaction_hash_format(transaction_hash)` accepts exactly 64 ASCII
+hexadecimal characters (uppercase or lowercase), the conventional Stellar
+transaction-hash representation. Decode the validated text to 32 bytes before
+using it as a receipt's `transaction_ref`; this preflight does not prove that a
+transaction exists or that it transferred funds.
+
 Errors: `7840` invalid/mismatched run, `7841` empty expectations, `7842` input
 too large, `7843` invalid reference, `7844` duplicate payout, `7845` unknown
 payout, `7846` mismatched payout details, and `7847` invalid confirmation time.
+Error `7848` indicates an incomplete settlement; `7849` indicates a malformed
+transaction hash.
 
 ## Configuration-ledger export consistency (#785)
 

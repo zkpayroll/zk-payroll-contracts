@@ -806,6 +806,41 @@ fn test_audit_export_integrity_marker_is_deterministic() {
     assert_eq!(first.integrity_marker, second.integrity_marker);
 }
 
+#[test]
+fn test_audit_record_integrity_matches_retained_records_only() {
+    let (env, contract_id) = setup();
+    let client = AuditModuleClient::new(&env, &contract_id);
+    let company_id = Symbol::new(&env, "default");
+    let record = AuditLogEntry {
+        auditor: soroban_sdk::Address::generate(&env),
+        company_id: company_id.clone(),
+        scope: AuditScope::FullCompany,
+        timestamp: env.ledger().timestamp(),
+        matched: true,
+    };
+
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::AuditLogCounter(company_id.clone()), &1u32);
+        env.storage()
+            .persistent()
+            .set(&DataKey::AuditLog(company_id, 0), &record);
+    });
+
+    assert!(client.verify_audit_record_integrity(&record));
+
+    let mut tampered = record.clone();
+    tampered.matched = false;
+    assert!(!client.verify_audit_record_integrity(&tampered));
+
+    let missing = AuditLogEntry {
+        auditor: soroban_sdk::Address::generate(&env),
+        ..record
+    };
+    assert!(!client.verify_audit_record_integrity(&missing));
+}
+
 // ── Issue #172: revoked audit grants cannot read/export/validate audit data ──
 //
 // These tests confirm that once `revoke_view_key` succeeds, every
