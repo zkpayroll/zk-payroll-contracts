@@ -16,6 +16,10 @@
 //! - **Expiry is checked on read.** Expired delegations are treated as absent
 //!   rather than stored forever; callers should revoke expired delegations to
 //!   reclaim storage, but they are never enforced after expiry.
+//! - **Expiry is enforced on use (#1181).** A delegate acting on a
+//!   delegator's behalf goes through [`require_delegate_authority`], which
+//!   rejects a missing, mismatched, or expired delegation. A delegation is
+//!   live while `now < expires_at`; at `expires_at` it has already expired.
 //!
 //! Privacy: only addresses, timestamps, and a short reason string are stored
 //! or emitted. No salary amounts, employee identities, commitment hashes, or
@@ -208,6 +212,48 @@ pub fn get_active_delegation(e: &Env, delegator: &Address) -> Option<ApproverDel
         Some(r) if r.expires_at > e.ledger().timestamp() => Some(r),
         _ => None,
     }
+}
+
+/// Require that `delegate` currently holds `delegator`'s approval authority
+/// (#1181).
+///
+/// Requires `delegate.require_auth()` and returns the live delegation record.
+/// Panics with:
+/// - `DelegationError::NotAuthorized` when `delegator` has no delegation or
+///   it names a different delegate;
+/// - `DelegationError::DelegationExpired` when the delegation exists but
+///   `now >= expires_at`.
+///
+/// Panic messages carry only the error code, never addresses, the reason
+/// string, or any payroll data.
+pub fn require_delegate_authority(
+    e: &Env,
+    delegator: &Address,
+    delegate: &Address,
+) -> ApproverDelegationRecord {
+    delegate.require_auth();
+
+    let key = DelegationKey::ActiveDelegation(delegator.clone());
+    let record = match e
+        .storage()
+        .persistent()
+        .get::<DelegationKey, ApproverDelegationRecord>(&key)
+    {
+        Some(record) if record.delegate == *delegate => record,
+        _ => panic!(
+            "Delegated authority not held: no delegation names this delegate (DelegationError::{})",
+            DelegationError::NotAuthorized.code()
+        ),
+    };
+
+    if record.expires_at <= e.ledger().timestamp() {
+        panic!(
+            "Delegated authority has expired: the delegator must create a new delegation (DelegationError::{})",
+            DelegationError::DelegationExpired.code()
+        );
+    }
+
+    record
 }
 
 /// Resolve the effective approver for `approver`.
