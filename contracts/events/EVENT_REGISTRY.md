@@ -112,6 +112,7 @@ and update this registry whenever a topic or payload shape changes.
 | `payment_executor.PeriodClosed` | `PeriodClosed:Symbol → *:u64` | `period_id:u32` |
 | `payment_executor.PeriodCreated` | `PeriodCreated:Symbol → *:u64` | `period_id:u32` |
 | `payment_executor.PeriodReopened` | `PeriodReopened:Symbol → *:u64` | `period_id:u32` |
+| `payment_executor.SettlementReceiptConsumed` | `SettlementReceiptConsumed:Symbol → *:u64` | `period:u32, payment_count:u32` |
 
 ## `salary_commitment.json`
 

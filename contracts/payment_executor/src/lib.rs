@@ -110,13 +110,13 @@ pub enum PaymentError {
     Overflow = 20,
     /// The final payout total exceeds the reserved funds allocated for the company (issue #902).
     /// Protects against underfunded settlement runs without disclosing individual employee salaries.
-    PayoutExceedsReservedFunds = 20,
+    PayoutExceedsReservedFunds = 24,
     /// Invalid reserved funds configuration (e.g. negative amount) (issue #902).
-    InvalidReservedAmount = 21,
+    InvalidReservedAmount = 25,
     /// The payout recipient cannot be resolved to a payable employee: it is
     /// not active for this company, has no active salary commitment, or is
     /// the company treasury or this contract. Never includes address or amount.
-    RecipientUnresolved = 20,
+    RecipientUnresolved = 26,
     /// A recipient appears more than once in a payout batch. The error does
     /// not include the recipient address or payout amount.
     DuplicateRecipientPosition = 21,
@@ -1140,6 +1140,7 @@ impl PaymentExecutor {
             if total_payout > reserved {
                 return Err(PaymentError::PayoutExceedsReservedFunds);
             }
+        }
         // Validate the complete payout total before executing the first
         // payment. This prevents a later underfunded recipient from leaving a
         // partially settled batch and keeps the failure privacy-safe.
@@ -1255,6 +1256,11 @@ impl PaymentExecutor {
     ///   corrected retry with the same `receipt_id` may proceed.
     /// - **Privacy:** receipt IDs are opaque identifiers and are never emitted in
     ///   events or error payloads.
+    /// - **Observability:** a successful call emits one
+    ///   `SettlementReceiptConsumed` event carrying only the company ID, period
+    ///   and payment count. A rejected replay emits nothing.
+    /// - **Preflight:** `validate_settlement_receipt` runs the same duplicate
+    ///   guard without side effects.
     /// - **Composable guards:** receipt replay protection is independent of proof
     ///   nullifier and per-employee-per-period checks; all applicable guards must
     ///   pass for execution to succeed.
@@ -1290,10 +1296,7 @@ impl PaymentExecutor {
     ) -> Result<soroban_sdk::Vec<PaymentRecord>, PaymentError> {
         // Reject duplicate settlement receipts before touching any state so
         // a rejected call leaves the contract unchanged.
-        let receipt_key = DataKey::SettlementReceipt(receipt_id.clone());
-        if env.storage().persistent().has(&receipt_key) {
-            return Err(PaymentError::SettlementReceiptAlreadyUsed);
-        }
+        Self::validate_settlement_receipt(env.clone(), receipt_id.clone())?;
 
         let records = Self::execute_batch_payroll(
             env.clone(),
@@ -1311,9 +1314,30 @@ impl PaymentExecutor {
         // any individual payment inside the batch fails, we never reach
         // this line and the receipt is left unused, allowing a corrected
         // retry with the same ID.
-        env.storage().persistent().set(&receipt_key, &true);
+        env.storage()
+            .persistent()
+            .set(&DataKey::SettlementReceipt(receipt_id), &true);
+        payroll_events::emit_settlement_receipt_consumed(&env, company_id, period, records.len());
 
         Ok(records)
+    }
+
+    /// Read-only preflight for a settlement receipt.
+    ///
+    /// Returns `Ok(())` when `receipt_id` has not been consumed and
+    /// `SettlementReceiptAlreadyUsed` when it has. This is the same guard
+    /// `execute_batch_with_receipt` runs before any state change, so callers
+    /// can check a receipt before submitting a batch and get the exact error
+    /// the batch would return. The error carries no receipt, employee or
+    /// amount data.
+    pub fn validate_settlement_receipt(
+        env: Env,
+        receipt_id: BytesN<32>,
+    ) -> Result<(), PaymentError> {
+        if Self::is_settlement_receipt_used(env, receipt_id) {
+            return Err(PaymentError::SettlementReceiptAlreadyUsed);
+        }
+        Ok(())
     }
 
     /// Returns true when the supplied settlement receipt has been consumed.

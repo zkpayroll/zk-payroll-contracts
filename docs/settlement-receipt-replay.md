@@ -40,6 +40,18 @@ payouts.
    - Error paths must not leak salary amounts, employee identities, or other
      sensitive payroll data.
 
+6. **Privacy-safe settlement event**
+   - A successful `execute_batch_with_receipt` emits exactly one
+     `SettlementReceiptConsumed` event: topics `(SettlementReceiptConsumed,
+     company_id)`, data `(period, payment_count)`.
+   - The receipt ID, employee addresses, and amounts are not included.
+   - A rejected replay, or any other failed call, emits no receipt event.
+
+7. **Side-effect-free preflight**
+   - `validate_settlement_receipt(receipt_id)` runs the same duplicate guard as
+     `execute_batch_with_receipt` and returns `Ok(())` or
+     `SettlementReceiptAlreadyUsed (17)` without writing state.
+
 ## Operational guidance
 
 - Reuse the same `receipt_id` only when retrying the *same intended settlement*

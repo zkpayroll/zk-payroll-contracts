@@ -275,43 +275,39 @@ impl TreasuryIsolationContract {
 
     /// Authorize an address to reduce/release treasury reserves for a company (#819).
     /// Admin-only.
+    ///
+    /// Emits `treas_auth_set` only when the grant is new (#1187), so the
+    /// event stream reflects real permission changes.
     pub fn set_reserve_authorizer(env: Env, company_id: u64, authorizer: Address) {
         Self::require_not_paused(&env);
         Self::require_admin(&env);
-        env.storage().persistent().set(
-            &DataKey::ReserveAuthorizer(company_id, authorizer.clone()),
-            &true,
-        );
+        let key = DataKey::ReserveAuthorizer(company_id, authorizer.clone());
+        if env.storage().persistent().has(&key) {
+            return;
+        }
+        env.storage().persistent().set(&key, &true);
         payroll_events::emit_treasury_reserve_authorizer_set(&env, company_id, authorizer);
     }
 
     /// Revoke an address's authorization to reduce/release treasury reserves for a company (#819).
     /// Admin-only.
+    ///
+    /// Emits `treas_auth_rem` only when a grant was actually removed (#1187).
     pub fn remove_reserve_authorizer(env: Env, company_id: u64, authorizer: Address) {
         Self::require_not_paused(&env);
         Self::require_admin(&env);
-        env.storage()
-            .persistent()
-            .remove(&DataKey::ReserveAuthorizer(company_id, authorizer.clone()));
+        let key = DataKey::ReserveAuthorizer(company_id, authorizer.clone());
+        if !env.storage().persistent().has(&key) {
+            return;
+        }
+        env.storage().persistent().remove(&key);
         payroll_events::emit_treasury_reserve_authorizer_removed(&env, company_id, authorizer);
     }
 
     /// Check whether `authorizer` is authorized to reduce reserves for `company_id` (#819).
     /// The contract admin is always authorized; additional addresses can be authorized per-company.
     pub fn is_reserve_authorizer(env: Env, company_id: u64, authorizer: Address) -> bool {
-        if let Some(admin) = env
-            .storage()
-            .persistent()
-            .get::<DataKey, Address>(&DataKey::Admin)
-        {
-            if admin == authorizer {
-                return true;
-            }
-        }
-        env.storage()
-            .persistent()
-            .get::<DataKey, bool>(&DataKey::ReserveAuthorizer(company_id, authorizer))
-            .unwrap_or(false)
+        Self::reserve_authority(&env, company_id, &authorizer).is_some()
     }
 
     /// Release a previously reserved amount (e.g. after cancellation) (#819).
@@ -323,6 +319,10 @@ impl TreasuryIsolationContract {
     /// Validation is strict: the asset must exist for the company and the release
     /// request cannot exceed the currently reserved amount. Releasing exactly the
     /// reserved amount is valid and clears the reservation.
+    ///
+    /// On success emits `treas_reserve_rel` followed by `treas_rel_authd`
+    /// (#1187), which names the authorizer and whether it acted as admin or
+    /// company authorizer. A rejected release emits nothing.
     pub fn release_reserve(
         env: Env,
         company_id: u64,
@@ -333,9 +333,9 @@ impl TreasuryIsolationContract {
         Self::require_not_paused(&env);
 
         authorizer.require_auth();
-        if !Self::is_reserve_authorizer(env.clone(), company_id, authorizer.clone()) {
+        let Some(authority) = Self::reserve_authority(&env, company_id, &authorizer) else {
             return Err(TreasuryIsolationError::Unauthorized);
-        }
+        };
 
         Self::validate_positive_amount(amount)?;
 
@@ -349,6 +349,9 @@ impl TreasuryIsolationContract {
         Self::save_balance(&env, company_id, &bal);
 
         payroll_events::emit_treasury_reserve_released(&env, company_id, asset, amount);
+        payroll_events::emit_treasury_reserve_release_authorized(
+            &env, company_id, authorizer, authority,
+        );
 
         Ok(bal)
     }
@@ -474,6 +477,21 @@ impl TreasuryIsolationContract {
             .get(&DataKey::Admin)
             .expect("Not initialized");
         admin.require_auth();
+    }
+
+    /// Authority under which `authorizer` may release reserves for
+    /// `company_id`, or `None` when it holds none. The admin takes precedence
+    /// over a company grant.
+    fn reserve_authority(env: &Env, company_id: u64, authorizer: &Address) -> Option<u32> {
+        let admin: Option<Address> = env.storage().persistent().get(&DataKey::Admin);
+        if admin.as_ref() == Some(authorizer) {
+            return Some(payroll_events::RESERVE_AUTHORITY_ADMIN);
+        }
+        env.storage()
+            .persistent()
+            .get::<DataKey, bool>(&DataKey::ReserveAuthorizer(company_id, authorizer.clone()))
+            .filter(|granted| *granted)
+            .map(|_| payroll_events::RESERVE_AUTHORITY_COMPANY)
     }
 
     fn require_not_paused(env: &Env) {
