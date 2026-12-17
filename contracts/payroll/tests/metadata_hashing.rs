@@ -32,8 +32,5 @@ fn metadata_hash_is_deterministic_and_domain_separated() {
 
     let mut changed_input = input;
     changed_input.schema_version += 1;
-    assert_ne!(
-        first,
-        client.compute_payroll_metadata_hash(&changed_input)
-    );
+    assert_ne!(first, client.compute_payroll_metadata_hash(&changed_input));
 }
