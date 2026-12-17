@@ -16,11 +16,11 @@
 
 #[cfg(test)]
 mod tests {
-    use payroll::{CompanyState, Payroll, PayrollClient};
+    use payroll::{CompanyState, Payroll, PayrollClient, RunDraftState};
     use proof_verifier::{ProofVerifier, ProofVerifierClient, VerificationKey};
     use salary_commitment::{SalaryCommitmentContract, SalaryCommitmentContractClient};
     use soroban_sdk::testutils::Address as _;
-    use soroban_sdk::{Address, BytesN, Env, Vec};
+    use soroban_sdk::{Address, BytesN, Env, Symbol, Vec};
     use token::{Token, TokenClient};
 
     fn mock_vk(env: &Env) -> VerificationKey {
@@ -260,6 +260,33 @@ mod tests {
             &admin,
         );
         assert!(run_id > 0);
+    }
+
+    #[test]
+    fn test_submitting_draft_rejected_when_company_is_inactive() {
+        for state in [
+            CompanyState::Paused,
+            CompanyState::Archived,
+            CompanyState::Incomplete,
+        ] {
+            let env = Env::default();
+            let (payroll_client, admin, _) = setup(&env);
+            let draft_id = payroll_client.create_run_draft(
+                &admin,
+                &1_000i128,
+                &2u32,
+                &Symbol::new(&env, "inactive_submit"),
+            );
+            payroll_client.set_company_state(&admin, &state);
+
+            assert!(payroll_client
+                .try_submit_run_draft(&admin, &draft_id)
+                .is_err());
+            assert_eq!(
+                payroll_client.get_run_draft(&draft_id).state,
+                RunDraftState::Pending
+            );
+        }
     }
 
     // ── Access control ──────────────────────────────────────────────────────

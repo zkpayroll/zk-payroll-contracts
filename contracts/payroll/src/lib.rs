@@ -2105,7 +2105,7 @@ impl Payroll {
     }
 
     /// Non-panicking pause probe shared by the panicking and checked paths.
-    fn is_paused(e: &Env) -> bool {
+    fn is_paused_internal(e: &Env) -> bool {
         match e
             .storage()
             .persistent()
@@ -2131,7 +2131,7 @@ impl Payroll {
         if status.payroll_paused || status.treasury_paused || status.audit_paused || status.admin_paused {
             panic!("Payroll operations are paused");
         }
-        if Self::is_paused(e) {
+        if Self::is_paused_internal(e) {
             panic!("Payroll is paused");
         }
     }
@@ -2305,6 +2305,14 @@ impl Payroll {
     /// Read-only and safe to call from any context.
     pub fn is_scope_paused(e: Env, scope: PauseScope) -> bool {
         scoped_pause::is_scope_paused(&e, scope)
+    }
+
+    /// Return `true` when the configured pause manager reports any pause
+    /// category as active. Returns `false` when no pause manager is configured.
+    ///
+    /// Read-only and safe to call from any context.
+    pub fn is_paused(e: Env) -> bool {
+        Self::is_paused_internal(&e)
     }
 
     // ── Issue #620: contract execution initiator authorization ─────────────
@@ -7111,6 +7119,7 @@ impl Payroll {
             panic!("Unauthorized");
         }
         admin.require_auth();
+        Self::require_company_active(&e);
 
         let mut draft: PayrollRunDraft = e
             .storage()
@@ -8298,8 +8307,8 @@ impl Payroll {
     /// Set the company lifecycle state.
     ///
     /// Only the admin may call. After setting to anything other than `Active`,
-    /// all subsequent `prepare_payroll_run` and `batch_process_payroll` calls
-    /// will be rejected with a descriptive error until the state is restored
+    /// subsequent `prepare_payroll_run`, `batch_process_payroll`, and
+    /// `submit_run_draft` calls will be rejected until the state is restored
     /// to `Active`.
     ///
     /// Locked while any payroll run is prepared but not yet resolved (#253):
@@ -10814,7 +10823,7 @@ impl Payroll {
         new_obligation_root: &BytesN<32>,
         new_metadata_hash: &BytesN<32>,
     ) -> Result<AmendmentPreflight, ApprovalInvalidationError> {
-        if Self::is_paused(e) {
+        if Self::is_paused_internal(e) {
             return Err(ApprovalInvalidationError::Paused);
         }
         let addrs: ContractAddresses = e
