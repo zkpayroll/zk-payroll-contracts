@@ -213,6 +213,25 @@ fn test_update_commitment_replaces_value() {
 }
 
 #[test]
+fn test_update_commitment_rejects_zero_and_preserves_existing_value() {
+    let (env, contract_id) = setup();
+    let client = PayrollRegistryClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let treasury = Address::generate(&env);
+    let employee = Address::generate(&env);
+    let existing = BytesN::from_array(&env, &[1u8; 32]);
+
+    let company_id = client.register_company(&admin, &treasury);
+    client.add_employee(&company_id, &employee, &existing);
+
+    let zero = BytesN::from_array(&env, &[0u8; 32]);
+    assert!(client
+        .try_update_commitment(&company_id, &employee, &zero)
+        .is_err());
+    assert_eq!(client.get_commitment(&company_id, &employee), existing);
+}
+
+#[test]
 fn test_add_employee_unknown_company_panics() {
     let (env, contract_id) = setup();
     let client = PayrollRegistryClient::new(&env, &contract_id);

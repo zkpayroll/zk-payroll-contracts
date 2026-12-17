@@ -1842,6 +1842,9 @@ pub struct OrganizationPolicyMigrationRecord {
     pub reason: Symbol,
 }
 
+/// Policy revision used until the first organization policy migration.
+pub const DEFAULT_ORGANIZATION_POLICY_VERSION: u32 = 1;
+
 /// Storage version state for migration checks (#360).
 ///
 /// This struct tracks the current storage version and migration status
@@ -7889,6 +7892,65 @@ impl Payroll {
             .has(&DataKey::ConsumedQuorum(quorum_hash))
     }
 
+    /// Return the active organization policy revision. Existing deployments
+    /// without an explicitly stored revision use version 1.
+    pub fn get_organization_policy_version(e: Env) -> u32 {
+        e.storage()
+            .persistent()
+            .get(&DataKey::OrganizationPolicyVersion)
+            .unwrap_or(DEFAULT_ORGANIZATION_POLICY_VERSION)
+    }
+
+    /// Return the most recently applied organization policy migration.
+    pub fn get_organization_policy_migration(
+        e: Env,
+    ) -> Option<OrganizationPolicyMigrationRecord> {
+        e.storage()
+            .persistent()
+            .get(&DataKey::OrganizationPolicyMigration)
+    }
+
+    /// Advance the active organization policy revision. The current admin
+    /// must explicitly apply a strictly newer version when policy changes;
+    /// quorum payloads bound to older versions will then be rejected.
+    pub fn migrate_organization_policy(
+        e: Env,
+        admin: Address,
+        new_version: u32,
+        reason: Symbol,
+    ) -> OrganizationPolicyMigrationRecord {
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .expect("Not initialized");
+        if admin != addrs.admin {
+            panic!("Unauthorized: only the current admin may migrate organization policy");
+        }
+        admin.require_auth();
+        Self::validate_symbol_not_empty(&e, &reason, "reason");
+
+        let previous_version = Self::get_organization_policy_version(e.clone());
+        if new_version <= previous_version {
+            panic!("Organization policy version must increase");
+        }
+
+        let migration = OrganizationPolicyMigrationRecord {
+            previous_version,
+            new_version,
+            migrated_at: e.ledger().timestamp(),
+            migrated_by: admin,
+            reason,
+        };
+        e.storage()
+            .persistent()
+            .set(&DataKey::OrganizationPolicyVersion, &new_version);
+        e.storage()
+            .persistent()
+            .set(&DataKey::OrganizationPolicyMigration, &migration);
+        migration
+    }
+
     /// Verify signer quorum requirements and consume the quorum approval reference once.
     pub fn verify_and_consume_quorum(
         e: Env,
@@ -7925,6 +7987,9 @@ impl Payroll {
         }
         if payload.asset != addrs.token {
             panic!("Asset mismatch in quorum payload");
+        }
+        if payload.policy_version != Self::get_organization_policy_version(e.clone()) {
+            panic!("Stale organization policy version");
         }
 
         let q_hash = Self::hash_quorum_payload(e.clone(), payload.clone());
@@ -16315,6 +16380,58 @@ mod tests {
         // Replaying the exact same quorum approval payload must be rejected.
         let result = payroll_client.try_verify_and_consume_quorum(&payload, &signers, &2u32);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_quorum_rejects_stale_policy_revision_without_consuming_payload() {
+        let env = Env::default();
+        let (payroll_client, admin, _treasury, _treasury_owner, _employee, token_id) =
+            setup_payroll_with_token(&env);
+        let signers = soroban_sdk::vec![&env, Address::generate(&env), Address::generate(&env)];
+        let mut payload = QuorumApprovalPayload {
+            batch_root: BytesN::from_array(&env, &[7u8; 32]),
+            employer: admin.clone(),
+            period: Symbol::new(&env, "Q2_2026"),
+            asset: token_id,
+            nonce: test_nonce(&env, 77),
+            policy_version: 1,
+        };
+        let stale_hash = payroll_client.hash_quorum_payload(&payload);
+
+        let migration = payroll_client.migrate_organization_policy(
+            &admin,
+            &2u32,
+            &Symbol::new(&env, "policy_v2"),
+        );
+        assert_eq!(migration.previous_version, 1);
+        assert_eq!(migration.new_version, 2);
+        assert_eq!(payroll_client.get_organization_policy_version(), 2);
+
+        assert!(payroll_client
+            .try_verify_and_consume_quorum(&payload, &signers, &2u32)
+            .is_err());
+        assert!(!payroll_client.is_quorum_consumed(&stale_hash));
+
+        payload.policy_version = 2;
+        payroll_client.verify_and_consume_quorum(&payload, &signers, &2u32);
+    }
+
+    #[test]
+    fn test_organization_policy_migration_requires_newer_version() {
+        let env = Env::default();
+        let (payroll_client, admin, _treasury, _treasury_owner, _employee, _token_id) =
+            setup_payroll_with_token(&env);
+
+        let result = payroll_client.try_migrate_organization_policy(
+            &admin,
+            &1u32,
+            &Symbol::new(&env, "no_change"),
+        );
+        assert!(result.is_err());
+        assert_eq!(payroll_client.get_organization_policy_version(), 1);
+        assert!(payroll_client
+            .get_organization_policy_migration()
+            .is_none());
     }
 
     #[test]

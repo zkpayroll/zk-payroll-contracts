@@ -607,6 +607,7 @@ impl PayrollRegistry {
             panic!("Company admin is revoked");
         }
         info.admin.require_auth();
+        Self::require_valid_commitment(&commitment);
 
         let emp = employee.clone();
         env.storage()
@@ -620,6 +621,12 @@ impl PayrollRegistry {
         );
 
         payroll_events::emit_employee_added(&env, company_id, employee, commitment);
+    }
+
+    fn require_valid_commitment(commitment: &BytesN<32>) {
+        if commitment.to_array() == [0u8; 32] {
+            panic!("Employee commitment cannot be zero");
+        }
     }
 
     fn require_valid_employee_wallet_format(employee_wallet: &String) {
@@ -885,6 +892,7 @@ impl PayrollRegistryTrait for PayrollRegistry {
         if !env.storage().persistent().has(&key) {
             panic!("Employee not found");
         }
+        Self::require_valid_commitment(&new_commitment);
 
         env.storage().persistent().set(&key, &new_commitment);
 

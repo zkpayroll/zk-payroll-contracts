@@ -1,12 +1,13 @@
 //! Privacy-safe, bounded payout-confirmation reconciliation (#784).
 //! Caller-supplied receipt references are not independent proof of a transfer.
 
-use soroban_sdk::{contracterror, contracttype, Address, BytesN, Env, Map, Vec};
+use soroban_sdk::{contracterror, contracttype, Address, BytesN, Env, Map, String, Vec};
 
 use crate::ReconciliationStatus;
 
 /// Match the payroll executor's maximum batch size.
 pub const MAX_PAYOUT_CONFIRMATIONS: u32 = 50;
+pub const TRANSACTION_HASH_HEX_LEN: u32 = 64;
 
 /// Expected payout identity; amounts and beneficiaries are opaque references.
 #[contracttype]
@@ -67,10 +68,19 @@ pub enum PayoutConfirmationError {
     /// A batch cannot be finalized while any expected recipient remains
     /// pending or has a failed settlement.
     IncompleteSettlement = 7848,
+    /// A transaction hash must be 64 hexadecimal characters.
+    InvalidTransactionHash = 7849,
 }
 
 /// Read-only contract interface for reconciliation preflight reports.
 pub trait PayoutConfirmationValidation {
+    /// Validate the conventional hexadecimal representation of a Stellar
+    /// transaction hash before decoding it to the 32-byte receipt reference.
+    fn validate_transaction_hash_format(
+        env: Env,
+        transaction_hash: String,
+    ) -> Result<(), PayoutConfirmationError>;
+
     /// Match evidence to expected payouts; does not finalize settlement.
     fn reconcile_payout_confirmations(
         env: Env,
@@ -78,6 +88,27 @@ pub trait PayoutConfirmationValidation {
         expected: Vec<ExpectedPayout>,
         confirmations: Vec<PayoutConfirmation>,
     ) -> Result<PayoutReconciliation, PayoutConfirmationError>;
+}
+
+/// Accept exactly 64 ASCII hexadecimal characters, with either letter case.
+/// Contract receipts continue to store the decoded value as `BytesN<32>`.
+pub fn validate_transaction_hash_format(
+    transaction_hash: &String,
+) -> Result<(), PayoutConfirmationError> {
+    if transaction_hash.len() != TRANSACTION_HASH_HEX_LEN {
+        return Err(PayoutConfirmationError::InvalidTransactionHash);
+    }
+
+    let mut encoded = [0u8; TRANSACTION_HASH_HEX_LEN as usize];
+    transaction_hash.copy_into_slice(&mut encoded);
+    if encoded
+        .iter()
+        .any(|byte| !matches!(*byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
+    {
+        return Err(PayoutConfirmationError::InvalidTransactionHash);
+    }
+
+    Ok(())
 }
 
 /// Reconcile confirmations by opaque payout ID, independent of input order.
@@ -200,6 +231,37 @@ mod tests {
             amount_ref: BytesN::from_array(env, &[3; 32]),
         }
     }
+
+    #[test]
+    fn transaction_hash_format_accepts_hex_and_rejects_bad_length_or_characters() {
+        let env = Env::default();
+        assert_eq!(
+            validate_transaction_hash_format(&String::from_str(
+                &env,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_transaction_hash_format(&String::from_str(
+                &env,
+                "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF",
+            )),
+            Ok(())
+        );
+        assert_eq!(
+            validate_transaction_hash_format(&String::from_str(&env, "abc")),
+            Err(PayoutConfirmationError::InvalidTransactionHash)
+        );
+        assert_eq!(
+            validate_transaction_hash_format(&String::from_str(
+                &env,
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg",
+            )),
+            Err(PayoutConfirmationError::InvalidTransactionHash)
+        );
+    }
+
     fn confirmation(env: &Env, payout: ExpectedPayout) -> PayoutConfirmation {
         PayoutConfirmation {
             run_id: 1,

@@ -38,6 +38,13 @@ impl PayGroupValidation for Payroll {
 
 #[contractimpl]
 impl PayoutConfirmationValidation for Payroll {
+    fn validate_transaction_hash_format(
+        _env: Env,
+        transaction_hash: soroban_sdk::String,
+    ) -> Result<(), PayoutConfirmationError> {
+        payout_confirmation::validate_transaction_hash_format(&transaction_hash)
+    }
+
     fn reconcile_payout_confirmations(
         env: Env,
         run_id: u64,
@@ -91,7 +98,7 @@ mod tests {
     use crate::{DataKey, ReconciliationStatus};
     use soroban_sdk::{
         testutils::{Address as _, Ledger},
-        vec, Address, BytesN, Symbol,
+        vec, Address, BytesN, String, Symbol,
     };
 
     #[test]
@@ -137,6 +144,24 @@ mod tests {
             client.reconcile_payout_confirmations(&1, &vec![&env, payout], &vec![&env, receipt]);
         assert_eq!(report.status, ReconciliationStatus::Reconciled);
         assert_eq!(report.confirmed_count, 1);
+    }
+
+    #[test]
+    fn transaction_hash_format_is_available_through_the_contract_client() {
+        let env = Env::default();
+        let id = env.register(Payroll, ());
+        let client = PayrollClient::new(&env, &id);
+        let valid = String::from_str(
+            &env,
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        );
+        let invalid = String::from_str(&env, "not-a-transaction-hash");
+
+        assert_eq!(client.validate_transaction_hash_format(&valid), Ok(()));
+        assert_eq!(
+            client.try_validate_transaction_hash_format(&invalid),
+            Err(Ok(PayoutConfirmationError::InvalidTransactionHash))
+        );
     }
 
     #[test]

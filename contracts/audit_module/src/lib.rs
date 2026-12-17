@@ -156,7 +156,7 @@ pub enum AuditLifecycleStage {
 /// Salary values are never recorded — only metadata necessary for
 /// compliance retrieval.
 #[contracttype]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuditLogEntry {
     pub auditor: Address,
     pub company_id: Symbol,
@@ -982,6 +982,34 @@ impl AuditModule {
         }
 
         AuditQueryResult { entries }
+    }
+
+    /// Verify that a supplied audit record exactly matches one of the
+    /// company's retained on-chain records. Returns false for modified,
+    /// unknown, or pruned records. The scan is bounded by the retention limit.
+    pub fn verify_audit_record_integrity(env: Env, record: AuditLogEntry) -> bool {
+        let counter: u32 = env
+            .storage()
+            .persistent()
+            .get(&DataKey::AuditLogCounter(record.company_id.clone()))
+            .unwrap_or(0);
+        let first_retained = counter.saturating_sub(MAX_AUDIT_LOG_ENTRIES);
+
+        for index in first_retained..counter {
+            if let Some(stored) = env
+                .storage()
+                .persistent()
+                .get::<DataKey, AuditLogEntry>(
+                    &DataKey::AuditLog(record.company_id.clone(), index),
+                )
+            {
+                if stored == record {
+                    return true;
+                }
+            }
+        }
+
+        false
     }
 
     /// Retrieve audit log entries filtered by an employee address.
