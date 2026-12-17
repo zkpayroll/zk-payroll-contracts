@@ -110,13 +110,13 @@ pub enum PaymentError {
     Overflow = 20,
     /// The final payout total exceeds the reserved funds allocated for the company (issue #902).
     /// Protects against underfunded settlement runs without disclosing individual employee salaries.
-    PayoutExceedsReservedFunds = 20,
+    PayoutExceedsReservedFunds = 24,
     /// Invalid reserved funds configuration (e.g. negative amount) (issue #902).
-    InvalidReservedAmount = 21,
+    InvalidReservedAmount = 25,
     /// The payout recipient cannot be resolved to a payable employee: it is
     /// not active for this company, has no active salary commitment, or is
     /// the company treasury or this contract. Never includes address or amount.
-    RecipientUnresolved = 20,
+    RecipientUnresolved = 26,
     /// A recipient appears more than once in a payout batch. The error does
     /// not include the recipient address or payout amount.
     DuplicateRecipientPosition = 21,
@@ -1140,6 +1140,7 @@ impl PaymentExecutor {
             if total_payout > reserved {
                 return Err(PaymentError::PayoutExceedsReservedFunds);
             }
+        }
         // Validate the complete payout total before executing the first
         // payment. This prevents a later underfunded recipient from leaving a
         // partially settled batch and keeps the failure privacy-safe.
