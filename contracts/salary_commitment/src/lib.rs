@@ -1137,6 +1137,8 @@ impl SalaryCommitmentContract {
 
 #[cfg(test)]
 mod commitment_equality_tests;
+#[cfg(test)]
+mod commitment_uniqueness_tests;
 
 #[cfg(test)]
 mod beneficiary_change_tests;
