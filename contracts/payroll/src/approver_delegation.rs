@@ -20,6 +20,15 @@
 //!   delegator's behalf goes through [`require_delegate_authority`], which
 //!   rejects a missing, mismatched, or expired delegation. A delegation is
 //!   live while `now < expires_at`; at `expires_at` it has already expired.
+//!   rather than stored forever; callers should revoke expired delegations to
+//!   reclaim storage, but they are never enforced after expiry. A delegation
+//!   is active while `ledger timestamp < expires_at`; at `expires_at` it is
+//!   expired.
+//! - **Authority is validated at the point of use (#1182).** Callers acting on
+//!   delegated authority go through [`validate_delegate_authority`] (or the
+//!   panicking [`require_delegate_authority`]), which rejects a missing or
+//!   mismatched delegation, an expired delegation, and a delegate that has
+//!   since lost reviewer status, each with a stable [`DelegationError`] code.
 //!
 //! Privacy: only addresses, timestamps, and a short reason string are stored
 //! or emitted. No salary amounts, employee identities, commitment hashes, or
@@ -180,7 +189,8 @@ pub fn delegate_approver(
 ///
 /// Requires `delegator.require_auth()`.
 /// Emits `("payroll", "delegation_revoked")`.
-/// Panics if no delegation record exists (expired or never created).
+/// Panics if no delegation record exists. An expired record can still be
+/// revoked to reclaim its storage.
 pub fn revoke_delegation(e: &Env, delegator: Address) {
     delegator.require_auth();
 
@@ -293,4 +303,57 @@ pub fn resolve_effective_approver(e: &Env, approver: &Address) -> Address {
 /// Return `true` iff `delegator` has a current, non-expired delegation.
 pub fn is_delegation_active(e: &Env, delegator: &Address) -> bool {
     get_active_delegation(e, delegator).is_some()
+}
+
+/// Validate that `delegate` currently holds `delegator`'s approval authority
+/// (#1182).
+///
+/// Returns the delegation record when all of these hold:
+/// - a delegation record exists for `delegator`, naming exactly `delegate`
+///   (otherwise [`DelegationError::NotAuthorized`]);
+/// - the ledger timestamp is strictly before `expires_at` (otherwise
+///   [`DelegationError::DelegationExpired`]);
+/// - `delegate` is still a registered reviewer (otherwise
+///   [`DelegationError::DelegateNotReviewer`]).
+///
+/// Read-only: expired records are not removed here.
+pub fn validate_delegate_authority(
+    e: &Env,
+    delegator: &Address,
+    delegate: &Address,
+) -> Result<ApproverDelegationRecord, DelegationError> {
+    let key = DelegationKey::ActiveDelegation(delegator.clone());
+    let record: ApproverDelegationRecord = match e.storage().persistent().get(&key) {
+        Some(record) => record,
+        None => return Err(DelegationError::NotAuthorized),
+    };
+    if record.delegate != *delegate {
+        return Err(DelegationError::NotAuthorized);
+    }
+    if record.expires_at <= e.ledger().timestamp() {
+        return Err(DelegationError::DelegationExpired);
+    }
+    if !is_reviewer(e, delegate) {
+        return Err(DelegationError::DelegateNotReviewer);
+    }
+    Ok(record)
+}
+
+/// Panicking form of [`validate_delegate_authority`] for entry points that
+/// act on delegated authority.
+///
+/// The panic message carries only the stable error code, never addresses,
+/// timestamps, or the delegation reason.
+pub fn require_delegate_authority(
+    e: &Env,
+    delegator: &Address,
+    delegate: &Address,
+) -> ApproverDelegationRecord {
+    match validate_delegate_authority(e, delegator, delegate) {
+        Ok(record) => record,
+        Err(err) => panic!(
+            "Delegate authority rejected (DelegationError::{})",
+            err.code()
+        ),
+    }
 }

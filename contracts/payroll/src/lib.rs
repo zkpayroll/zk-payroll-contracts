@@ -244,6 +244,8 @@ pub use historic_data_safeguards::{
 pub mod approver_delegation;
 pub use approver_delegation::{
     delegate_approver, get_active_delegation, is_delegation_active, require_delegate_authority,
+    resolve_effective_approver, revoke_delegation, validate_delegate_authority,
+    ApproverDelegationRecord, DelegationError, DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
     resolve_effective_approver, revoke_delegation, ApproverDelegationRecord, DelegationError,
     DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
 };
@@ -3484,6 +3486,26 @@ impl Payroll {
         )
     }
 
+    /// Guard the lifecycle writers of a pending run (#1178).
+    ///
+    /// `finalize_payroll_run`, `cancel_payroll_run_with_reason` and
+    /// `expire_pending_run` locate their run through `PendingRun`, so without
+    /// this check they would overwrite whatever state the run had reached via
+    /// `transition_payroll_run_state` (for example finalizing a `Failed` run,
+    /// or cancelling one that is already `Confirming`). Finalization is the
+    /// compound settlement step `Submitted -> Confirming ->
+    /// ReconciliationRequired`, so it is also accepted straight from
+    /// `Submitted`. The panic carries no run data.
+    fn require_pending_run_state_transition(e: &Env, run_id: u64, next: PayrollRunState) {
+        let current = Self::get_payroll_run_state_internal(e, run_id);
+        let allowed = Self::is_allowed_payroll_state_transition_internal(current, next)
+            || (current == PayrollRunState::Submitted
+                && next == PayrollRunState::ReconciliationRequired);
+        if !allowed {
+            panic!("Invalid payroll state transition");
+        }
+    }
+
     fn is_payroll_run_finalized_internal(e: &Env, run_id: u64) -> bool {
         e.storage()
             .persistent()
@@ -4292,6 +4314,14 @@ impl Payroll {
         {
             panic!("Cannot submit proofs for a finalized payroll run");
         }
+        // #1178: a pending run still holds a funds reservation that only
+        // `cancel_payroll_run` / `expire_pending_run` release. Moving it to a
+        // terminal state here would strand that reservation.
+        if Self::is_terminal_payroll_state_internal(next_state)
+            && e.storage().persistent().has(&DataKey::PendingRun(run_id))
+        {
+            panic!("Pending run must be cancelled or expired through its lifecycle entrypoint");
+        }
 
         Self::record_payroll_run_state(&e, run_id, next_state);
     }
@@ -5033,6 +5063,11 @@ impl Payroll {
         if e.storage().persistent().has(&run_key) {
             panic!("Cannot cancel: run has already been executed");
         }
+        Self::require_pending_run_state_transition(
+            &e,
+            run_id,
+            PayrollRunState::ReconciliationRequired,
+        );
 
         // Release locked funds reservation (#343)
         Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
@@ -5114,6 +5149,7 @@ impl Payroll {
             .persistent()
             .get(&pending_key)
             .expect("Pending run not found");
+        Self::require_pending_run_state_transition(&e, run_id, PayrollRunState::Cancelled);
 
         // Release locked funds reservation (#343)
         Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
@@ -9311,6 +9347,7 @@ impl Payroll {
             .persistent()
             .get(&pending_key)
             .expect("Pending run not found");
+        Self::require_pending_run_state_transition(&e, run_id, PayrollRunState::Cancelled);
 
         let period: Symbol = e
             .storage()

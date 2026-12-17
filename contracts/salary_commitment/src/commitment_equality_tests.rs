@@ -2,6 +2,10 @@
 //!
 //! The commitment is `Poseidon(salary, blinding_factor)`: it does not depend on
 //! who the employee is. Two employees with the same salary and blinding factor
+//! therefore get equal commitment values. Commitment values are unique per
+//! contract (#242), so only the first of them can be stored: the second
+//! employee needs a fresh blinding factor. Different salaries must give
+//! different values.
 //! therefore compute equal commitment values. Commitment values are globally
 //! unique, so only the first employee can hold such a value; a second store is
 //! rejected without changing either employee. Callers must use a fresh blinding
@@ -63,7 +67,11 @@ fn fresh_blinding_lets_a_second_employee_enroll_at_the_same_salary() {
     assert_ne!(c_alice, c_bob);
 
     client.store_commitment(&alice, &c_alice);
-    client.store_commitment(&bob, &c_bob);
+    assert!(client.try_store_commitment(&bob, &c_bob).is_err());
+    assert!(!client.has_commitment(&bob));
+    assert_eq!(client.get_commitment(&alice).commitment, c_alice);
+    assert!(client.is_commitment_active(&alice));
+}
 
     assert!(client.is_commitment_active(&alice));
     assert!(client.is_commitment_active(&bob));
