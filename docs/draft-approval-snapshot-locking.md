@@ -55,11 +55,13 @@ are read-only views.
 | 6488 | `DraftChangedSinceSnapshot` | Draft content drifted; do not execute. |
 | 6489 | `ApprovalChangedSinceSnapshot` | Approval tracker drifted; re-run approval. |
 | 6490 | `ApprovalReferencesSupersededDraft` | Approval was collected against a superseded draft revision; re-run approval. |
+| 6501 | `ConfigChangedSinceSnapshot` | Payroll configuration changed after the snapshot was locked (#1070); release the snapshot and re-approve. See [settlement-integrity-guards.md](settlement-integrity-guards.md). |
 
 ## Events
 
 - `("payroll", "draft_snapshot_locked")`: `(draft_id, protected_content_hash, approvals, locked_at)`
 - `("payroll", "draft_snapshot_released")`: `(draft_id, released_at)`
+- `("payroll", "config_version_pinned")`: `(draft_id, config_revision)`, emitted when a snapshot is locked (#1070)
 
 Snapshots contain only aggregate draft fields that are already stored
 on-chain; no per-employee data is captured.

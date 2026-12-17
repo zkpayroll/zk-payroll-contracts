@@ -142,6 +142,22 @@ pub use payroll_variance::{
 
 /// Treasury balance reservation checks (#699).
 pub mod treasury_reservation;
+
+/// Settlement payout asset guard (#1067).
+pub mod settlement_asset_guard;
+pub use settlement_asset_guard::SettlementAssetError;
+
+/// Retention policy revision lineage (#1069).
+pub mod retention_policy_lineage;
+pub use retention_policy_lineage::{RetentionLineageError, RetentionPolicyRevision};
+
+/// Stale payroll configuration version guard (#1070).
+pub mod config_version_guard;
+pub use config_version_guard::ConfigVersionError;
+
+/// Partial treasury release accounting (#1071).
+pub mod partial_treasury_release;
+pub use partial_treasury_release::PartialReleaseError;
 pub use treasury_reservation::{
     check_reservation, check_reservation_with_buffer, checked_reservation, reservable_balance,
     unreserved_balance, ReservationIssue, ReservationOutcome, TreasuryReservationError,
@@ -3323,6 +3339,30 @@ impl Payroll {
         }
     }
 
+    /// Guard for every path that settles payouts out of the treasury (#1067).
+    ///
+    /// Rejects a payout asset that is not the canonical treasury asset or is
+    /// not explicitly allowed. Deprecated assets still settle so committed
+    /// runs can drain; see [`settlement_asset_guard`].
+    fn require_settlement_asset(e: &Env, asset: &Address) {
+        let canonical: Option<Address> = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .map(|addresses: ContractAddresses| addresses.token);
+        let allowlist_entry: Option<bool> = e
+            .storage()
+            .persistent()
+            .get(&DataKey::AllowedAsset(asset.clone()));
+        if let Err(err) = settlement_asset_guard::validate_settlement_asset(
+            canonical.as_ref(),
+            allowlist_entry,
+            asset,
+        ) {
+            panic!("{}", err.message());
+        }
+    }
+
     /// Guard for paths that create a *new* commitment against the asset
     /// (#708): requires the asset to be allowed and not deprecated. Settle and
     /// release paths use [`Self::require_active_treasury_asset`] instead, which
@@ -5070,7 +5110,12 @@ impl Payroll {
         );
 
         // Release locked funds reservation (#343)
-        Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
+        Self::release_run_reservation_remainder(
+            &e,
+            addrs.token.clone(),
+            run_id,
+            pending_run.total_amount,
+        );
 
         // Remove the pending run from storage
         e.storage().persistent().remove(&pending_key);
@@ -5152,7 +5197,12 @@ impl Payroll {
         Self::require_pending_run_state_transition(&e, run_id, PayrollRunState::Cancelled);
 
         // Release locked funds reservation (#343)
-        Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
+        Self::release_run_reservation_remainder(
+            &e,
+            addrs.token.clone(),
+            run_id,
+            pending_run.total_amount,
+        );
 
         // Store safe cancellation metadata (#404)
         let cancel_status = CancelledBatchStatus {
@@ -5419,10 +5469,8 @@ impl Payroll {
         // #362 ? validate nonce monotonicity for this employer
         Self::validate_nonce_monotonicity(&e, &addrs.admin, &nonce);
 
-        // Validate treasury asset allowlist
-        if !Self::is_asset_allowed(e.clone(), addrs.token.clone()) {
-            panic!("Asset not allowed");
-        }
+        // Issue #1067: reject an unsupported payout asset before settlement.
+        Self::require_settlement_asset(&e, &addrs.token);
 
         if e.storage().persistent().has(&DataKey::PauseManager) {
             let pm_addr: Address = e
@@ -5659,9 +5707,8 @@ impl Payroll {
 
         Self::validate_nonce_monotonicity(&e, &addrs.admin, &nonce);
 
-        if !Self::is_asset_allowed(e.clone(), addrs.token.clone()) {
-            panic!("Asset not allowed");
-        }
+        // Issue #1067: reject an unsupported payout asset before settlement.
+        Self::require_settlement_asset(&e, &addrs.token);
 
         if e.storage().persistent().has(&DataKey::PauseManager) {
             let pm_addr: Address = e
@@ -6172,6 +6219,11 @@ impl Payroll {
 
         // Issue #620: `addrs.admin` was already authorized as the execution
         // initiator at the top of this function.
+
+        // Issue #1067: this path transferred tokens with no asset check. Reject
+        // an unsupported payout asset before any checkpoint or transfer, so a
+        // fresh or resumed bounded batch cannot settle in a disabled asset.
+        Self::require_settlement_asset(&e, &addrs.token);
 
         let batch_root = draft_hash.clone().unwrap_or_else(|| nonce.clone());
         let checkpoint_key = DataKey::BatchCheckpoint(
@@ -7243,6 +7295,16 @@ impl Payroll {
         // applied) before a run may be submitted against it.
         Self::require_period_not_frozen(&e, &draft.period_label);
 
+        // Issue #1070: a snapshot-locked draft may only execute under the
+        // configuration revision it was approved against.
+        if let Err(err) = config_version_guard::require_current_for_draft(
+            &e,
+            draft_id,
+            config_audit::config_revision(&e),
+        ) {
+            panic!("{}", err.message());
+        }
+
         draft.state = RunDraftState::Submitted;
         e.storage()
             .persistent()
@@ -7977,13 +8039,96 @@ impl Payroll {
         payroll_events::emit_locked_funds_updated(e, asset, new_locked);
     }
 
+    /// Release `amount` from the aggregate locked funds for `asset`.
+    ///
+    /// Issue #1071: the amount must be positive and no larger than what is
+    /// locked. `checked_sub` alone only caught i128 overflow, so an
+    /// over-release used to drive the locked total negative and a negative
+    /// amount used to increase it.
     pub fn subtract_locked_funds(e: &Env, asset: Address, amount: i128) {
         Self::require_active_treasury_asset(e, asset.clone());
         let key = DataKey::LockedPayrollFunds(asset.clone());
         let current: i128 = e.storage().persistent().get(&key).unwrap_or(0i128);
-        let new_locked = current.checked_sub(amount).expect("Locked funds underflow");
+        let new_locked = match partial_treasury_release::plan_aggregate_release(current, amount) {
+            Ok(new_locked) => new_locked,
+            Err(err) => panic!("{}", err.message()),
+        };
         e.storage().persistent().set(&key, &new_locked);
         payroll_events::emit_locked_funds_updated(e, asset, new_locked);
+    }
+
+    /// Release whatever is still reserved for `run_id` when the run leaves
+    /// the pending state (finalized, cancelled, or expired) (#1071).
+    ///
+    /// Amounts already returned by [`Self::release_run_reserve_partial`] are
+    /// not released a second time, and the per-run record is cleared.
+    fn release_run_reservation_remainder(e: &Env, asset: Address, run_id: u64, reserved: i128) {
+        let already_released = partial_treasury_release::released_for_run(e, run_id);
+        let locked = Self::get_locked_funds(e.clone(), asset.clone());
+        let plan = match partial_treasury_release::plan_final_release(
+            reserved,
+            already_released,
+            locked,
+        ) {
+            Ok(plan) => plan,
+            Err(err) => panic!("{}", err.message()),
+        };
+        if plan.amount > 0 {
+            Self::subtract_locked_funds(e, asset, plan.amount);
+        }
+        partial_treasury_release::clear_run(e, run_id);
+    }
+
+    /// Release part of a pending run's treasury reservation (#1071).
+    ///
+    /// Use when part of a prepared run will not be paid, so the treasury does
+    /// not stay locked for it. Only the admin may release. The cumulative
+    /// released amount can never exceed the run's reservation, and the
+    /// aggregate locked total can never go negative; a rejected release
+    /// writes nothing. When the run later finalizes, is cancelled, or
+    /// expires, only the remainder is released.
+    ///
+    /// Returns the amount still reserved for the run. The emitted event
+    /// carries the run id and whether the reservation is now fully released,
+    /// never the amount.
+    pub fn release_run_reserve_partial(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+        amount: i128,
+    ) -> Result<i128, PartialReleaseError> {
+        Self::require_not_paused(&e);
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .ok_or(PartialReleaseError::NotInitialized)?;
+        if admin != addrs.admin {
+            return Err(PartialReleaseError::Unauthorized);
+        }
+        admin.require_auth();
+        let pending_run: PendingPayrollRun = e
+            .storage()
+            .persistent()
+            .get(&DataKey::PendingRun(run_id))
+            .ok_or(PartialReleaseError::RunNotPending)?;
+
+        let plan = partial_treasury_release::plan_release(
+            pending_run.total_amount,
+            partial_treasury_release::released_for_run(&e, run_id),
+            amount,
+            Self::get_locked_funds(e.clone(), addrs.token.clone()),
+        )?;
+        Self::subtract_locked_funds(&e, addrs.token.clone(), plan.amount);
+        partial_treasury_release::set_released_for_run(&e, run_id, plan.released_after);
+        payroll_events::emit_run_reserve_partially_released(&e, run_id, plan.remaining_after == 0);
+        Ok(plan.remaining_after)
+    }
+
+    /// Cumulative amount already released from a pending run's reservation
+    /// through [`Self::release_run_reserve_partial`] (#1071).
+    pub fn get_run_released_amount(e: Env, run_id: u64) -> i128 {
+        partial_treasury_release::released_for_run(&e, run_id)
     }
 
     // ?? Issue #334: Signer Quorum Replay Protection ??????????????????????????
@@ -9365,7 +9510,12 @@ impl Payroll {
             panic_with_error!(&e, PayrollPeriodBoundaryError::CloseBoundaryNotReached);
         }
 
-        Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
+        Self::release_run_reservation_remainder(
+            &e,
+            addrs.token.clone(),
+            run_id,
+            pending_run.total_amount,
+        );
 
         let expire_status = CancelledBatchStatus {
             run_id,
@@ -9569,6 +9719,11 @@ impl Payroll {
     }
 
     /// Set the retention windows used by administrative pruning operations.
+    ///
+    /// Every effective change is also recorded as the next retention policy
+    /// lineage revision (#1069). Setting the current policy again is a no-op
+    /// for the lineage. Use [`Self::revise_retention_policy`] to reject
+    /// changes prepared against a superseded revision.
     pub fn set_retention_policy(e: Env, admin: Address, policy: RetentionPolicy) {
         let addrs: ContractAddresses = e
             .storage()
@@ -9579,29 +9734,126 @@ impl Payroll {
             panic!("Unauthorized");
         }
         admin.require_auth();
+        Self::validate_retention_windows(&policy);
+        let previous_ref = stored_ref(&e, &DataKey::RetentionPolicy);
+        let new_ref = config_audit::value_ref(&e, &policy);
+        if previous_ref != new_ref {
+            // Validate the link before writing anything.
+            let head = retention_policy_lineage::head_revision(&e);
+            if let Err(err) =
+                retention_policy_lineage::check_append(head, head, &previous_ref, &new_ref)
+            {
+                panic!("{}", err.message());
+            }
+        }
+        Self::write_retention_policy(&e, &admin, &policy, previous_ref.clone());
+        if previous_ref != new_ref {
+            let head = retention_policy_lineage::head_revision(&e);
+            if let Err(err) =
+                retention_policy_lineage::append_revision(&e, head, &previous_ref, &new_ref)
+            {
+                panic!("{}", err.message());
+            }
+        }
+    }
+
+    /// Change the retention policy only if `expected_parent_revision` is the
+    /// current lineage head (#1069).
+    ///
+    /// Rejects, writing nothing, a change prepared against a superseded
+    /// revision (`StaleParentRevision`) and a policy identical to the current
+    /// one (`UnchangedPolicy`). Returns the new revision record.
+    pub fn revise_retention_policy(
+        e: Env,
+        admin: Address,
+        expected_parent_revision: u32,
+        policy: RetentionPolicy,
+    ) -> Result<RetentionPolicyRevision, RetentionLineageError> {
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .ok_or(RetentionLineageError::NotInitialized)?;
+        if admin != addrs.admin {
+            return Err(RetentionLineageError::Unauthorized);
+        }
+        admin.require_auth();
+        Self::validate_retention_windows(&policy);
+        let previous_ref = stored_ref(&e, &DataKey::RetentionPolicy);
+        let new_ref = config_audit::value_ref(&e, &policy);
+        retention_policy_lineage::check_append(
+            retention_policy_lineage::head_revision(&e),
+            expected_parent_revision,
+            &previous_ref,
+            &new_ref,
+        )?;
+        Self::write_retention_policy(&e, &admin, &policy, previous_ref.clone());
+        retention_policy_lineage::append_revision(
+            &e,
+            expected_parent_revision,
+            &previous_ref,
+            &new_ref,
+        )
+    }
+
+    /// Current retention policy lineage head; `0` until the first recorded
+    /// change (#1069).
+    pub fn get_retention_policy_head(e: Env) -> u32 {
+        retention_policy_lineage::head_revision(&e)
+    }
+
+    /// Return one retention policy lineage revision, if recorded (#1069).
+    pub fn get_retention_policy_revision(e: Env, revision: u32) -> Option<RetentionPolicyRevision> {
+        retention_policy_lineage::get_revision(&e, revision)
+    }
+
+    /// Verify up to `limit` lineage links walking down from `from_revision`
+    /// (#1069). When `from_revision` is the head, also checks that the stored
+    /// policy matches it. Read-only; returns the number of links verified.
+    pub fn verify_retention_policy_lineage(
+        e: Env,
+        from_revision: u32,
+        limit: u32,
+    ) -> Result<u32, RetentionLineageError> {
+        retention_policy_lineage::verify_lineage(
+            &e,
+            &stored_ref(&e, &DataKey::RetentionPolicy),
+            from_revision,
+            limit,
+        )
+    }
+
+    fn validate_retention_windows(policy: &RetentionPolicy) {
         if policy.finalized_run_seconds == 0
             || policy.cancelled_batch_seconds == 0
             || policy.challenge_seconds == 0
         {
             panic!("Retention windows must be non-zero");
         }
-        let previous_ref = stored_ref(&e, &DataKey::RetentionPolicy);
+    }
+
+    fn write_retention_policy(
+        e: &Env,
+        admin: &Address,
+        policy: &RetentionPolicy,
+        previous_ref: BytesN<32>,
+    ) {
         e.storage()
             .persistent()
-            .set(&DataKey::RetentionPolicy, &policy);
+            .set(&DataKey::RetentionPolicy, policy);
         payroll_events::emit_retention_policy_set(
-            &e,
+            e,
             policy.finalized_run_seconds,
             policy.cancelled_batch_seconds,
             policy.challenge_seconds,
         );
         record_config_change(
-            &e,
-            &admin,
+            e,
+            admin,
             config_keys::RETENTION_POLICY,
-            no_value_ref(&e),
+            no_value_ref(e),
             previous_ref,
-            stored_ref(&e, &DataKey::RetentionPolicy),
+            stored_ref(e, &DataKey::RetentionPolicy),
         );
     }
 

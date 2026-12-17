@@ -18,6 +18,7 @@ use soroban_sdk::{
     contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env, Symbol, Vec,
 };
 
+use crate::config_version_guard::{self, ConfigVersionError};
 use crate::signing::MultiStageApproval;
 use crate::{
     ApprovalKey, ContractAddresses, DataKey, Payroll, PayrollArgs, PayrollClient, PayrollRunDraft,
@@ -84,6 +85,9 @@ pub enum DraftSnapshotError {
     /// The approval references a draft revision that has been superseded by
     /// a newer amendment. Re-run approval against the current revision.
     SupersededDraftRevision = 6490,
+    /// The payroll configuration changed after the snapshot was locked
+    /// (#1070). Do not execute; release the snapshot and re-approve.
+    ConfigChangedSinceSnapshot = 6501,
 }
 
 /// Emitted as `("payroll", "draft_snapshot_locked")`.
@@ -211,6 +215,14 @@ pub fn verify_snapshot(
     {
         return Err(DraftSnapshotError::ApprovalChangedSinceSnapshot);
     }
+    // Issue #1070: the approval only covers the configuration it was locked
+    // under. A pin that is stale (or, impossibly, ahead) blocks execution.
+    config_version_guard::require_current_for_draft(
+        e,
+        draft_id,
+        crate::config_audit::config_revision(e),
+    )
+    .map_err(|_: ConfigVersionError| DraftSnapshotError::ConfigChangedSinceSnapshot)?;
     Ok(snapshot)
 }
 
@@ -252,6 +264,8 @@ impl Payroll {
         e.storage()
             .persistent()
             .set(&DraftSnapshotKey::Snapshot(draft_id), &snapshot);
+        // Issue #1070: pin the configuration revision the approval covers.
+        config_version_guard::pin_for_draft(&e, draft_id, crate::config_audit::config_revision(&e));
         DraftSnapshotLocked {
             draft_id,
             protected_content_hash: snapshot.protected_content_hash.clone(),
@@ -292,6 +306,7 @@ impl Payroll {
         e.storage()
             .persistent()
             .remove(&DraftSnapshotKey::Snapshot(draft_id));
+        config_version_guard::clear_for_draft(&e, draft_id);
         DraftSnapshotReleased {
             draft_id,
             released_at: e.ledger().timestamp(),
@@ -319,6 +334,24 @@ impl Payroll {
     /// Whether a draft's approved content is currently snapshot-locked (#648).
     pub fn is_draft_snapshot_locked(e: Env, draft_id: u64) -> bool {
         is_locked(&e, draft_id)
+    }
+
+    /// Configuration revision pinned when the draft's snapshot was locked
+    /// (#1070). `None` when the draft was never snapshot-locked.
+    pub fn get_draft_config_version(e: Env, draft_id: u64) -> Option<u64> {
+        config_version_guard::pinned_for_draft(&e, draft_id)
+    }
+
+    /// Prove a snapshot-locked draft was approved under the live payroll
+    /// configuration (#1070). Returns the pinned revision; fails with
+    /// `StaleConfigVersion` when the configuration changed since approval and
+    /// `ConfigVersionNotPinned` when the draft was never snapshot-locked.
+    pub fn verify_draft_config_version(e: Env, draft_id: u64) -> Result<u64, ConfigVersionError> {
+        config_version_guard::verify_pinned_for_draft(
+            &e,
+            draft_id,
+            crate::config_audit::config_revision(&e),
+        )
     }
 
     /// Current revision of a draft's approved content (#876).

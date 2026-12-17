@@ -320,6 +320,59 @@ Notes:
 - Treat `admin`, `treasury_owner`, and `pause_manager` changes as `HIGH`; others
   as `MEDIUM`.
 
+### `payroll / retention_policy_revised`
+
+Emitted by `payroll` when a retention policy change is recorded as the next
+lineage revision (#1069). The policy windows themselves are published by
+`retention_policy_set`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| topic[0] | `Symbol` | `"payroll"` |
+| topic[1] | `Symbol` | `"retention_policy_revised"` |
+| data[0] | `u32` | New revision number |
+| data[1] | `u32` | Parent revision (always `revision - 1`; `0` is the baseline) |
+| data[2] | `u64` | Ledger timestamp |
+
+Notes:
+- A gap between consecutive `revision` values means a missed event; reconcile
+  with `verify_retention_policy_lineage`.
+- Treat as `MEDIUM`.
+
+### `payroll / config_version_pinned`
+
+Emitted by `payroll` when a draft approval snapshot is locked, pinning the
+configuration revision the approval covers (#1070).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| topic[0] | `Symbol` | `"payroll"` |
+| topic[1] | `Symbol` | `"config_version_pinned"` |
+| data[0] | `u64` | Draft id |
+| data[1] | `u64` | Contract-wide configuration revision at lock time |
+
+Notes:
+- A later `config_changed` event with a higher `revision` makes the draft
+  stale: it cannot be submitted until re-approved.
+- Treat as `LOW`.
+
+### `payroll / run_reserve_partially_released`
+
+Emitted by `payroll` when part of a pending run's treasury reservation is
+released (#1071).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| topic[0] | `Symbol` | `"payroll"` |
+| topic[1] | `Symbol` | `"run_reserve_partially_released"` |
+| data[0] | `u64` | Run id |
+| data[1] | `bool` | `true` when nothing remains reserved for the run |
+
+Notes:
+- The released amount is deliberately omitted; the aggregate locked total is
+  published by `locked_funds_updated`.
+- Treat as `MEDIUM`: a release reduces funds held for a pending run.
+
 ---
 
 ## Naming Inconsistencies (Known)
