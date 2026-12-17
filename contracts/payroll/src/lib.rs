@@ -243,9 +243,9 @@ pub use historic_data_safeguards::{
 /// Temporary approver delegation controls (#636).
 pub mod approver_delegation;
 pub use approver_delegation::{
-    delegate_approver, get_active_delegation, is_delegation_active, resolve_effective_approver,
-    revoke_delegation, ApproverDelegationRecord, DelegationError, DelegationKey,
-    MAX_DELEGATION_DURATION_SECONDS,
+    delegate_approver, get_active_delegation, is_delegation_active, require_delegate_authority,
+    resolve_effective_approver, revoke_delegation, ApproverDelegationRecord, DelegationError,
+    DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
 };
 
 /// Payroll run amendment validation (#635).
