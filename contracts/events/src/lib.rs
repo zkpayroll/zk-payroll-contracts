@@ -863,6 +863,24 @@ pub fn emit_executor_payment_processed(
     );
 }
 
+/// Emitted when `execute_batch_with_receipt` settles a batch and consumes its
+/// settlement receipt.
+///
+/// The payload is limited to the company, period and number of payments
+/// settled. The receipt ID, employee addresses and amounts are deliberately
+/// excluded: receipt IDs are opaque idempotency handles that could otherwise be
+/// correlated with off-chain settlement records.
+///
+/// A rejected replay emits nothing: the call fails, so Soroban discards any
+/// events it would have published.
+pub fn emit_settlement_receipt_consumed(e: &Env, company_id: u64, period: u32, payment_count: u32) {
+    publish(
+        e,
+        (Symbol::new(e, "SettlementReceiptConsumed"), company_id),
+        (period, payment_count),
+    );
+}
+
 /// Emitted when withholding configuration is set or updated for a company (issue #538).
 ///
 /// No rate values or recipient addresses are included in the event payload to

@@ -1256,6 +1256,11 @@ impl PaymentExecutor {
     ///   corrected retry with the same `receipt_id` may proceed.
     /// - **Privacy:** receipt IDs are opaque identifiers and are never emitted in
     ///   events or error payloads.
+    /// - **Observability:** a successful call emits one
+    ///   `SettlementReceiptConsumed` event carrying only the company ID, period
+    ///   and payment count. A rejected replay emits nothing.
+    /// - **Preflight:** `validate_settlement_receipt` runs the same duplicate
+    ///   guard without side effects.
     /// - **Composable guards:** receipt replay protection is independent of proof
     ///   nullifier and per-employee-per-period checks; all applicable guards must
     ///   pass for execution to succeed.
@@ -1291,10 +1296,7 @@ impl PaymentExecutor {
     ) -> Result<soroban_sdk::Vec<PaymentRecord>, PaymentError> {
         // Reject duplicate settlement receipts before touching any state so
         // a rejected call leaves the contract unchanged.
-        let receipt_key = DataKey::SettlementReceipt(receipt_id.clone());
-        if env.storage().persistent().has(&receipt_key) {
-            return Err(PaymentError::SettlementReceiptAlreadyUsed);
-        }
+        Self::validate_settlement_receipt(env.clone(), receipt_id.clone())?;
 
         let records = Self::execute_batch_payroll(
             env.clone(),
@@ -1312,9 +1314,30 @@ impl PaymentExecutor {
         // any individual payment inside the batch fails, we never reach
         // this line and the receipt is left unused, allowing a corrected
         // retry with the same ID.
-        env.storage().persistent().set(&receipt_key, &true);
+        env.storage()
+            .persistent()
+            .set(&DataKey::SettlementReceipt(receipt_id), &true);
+        payroll_events::emit_settlement_receipt_consumed(&env, company_id, period, records.len());
 
         Ok(records)
+    }
+
+    /// Read-only preflight for a settlement receipt.
+    ///
+    /// Returns `Ok(())` when `receipt_id` has not been consumed and
+    /// `SettlementReceiptAlreadyUsed` when it has. This is the same guard
+    /// `execute_batch_with_receipt` runs before any state change, so callers
+    /// can check a receipt before submitting a batch and get the exact error
+    /// the batch would return. The error carries no receipt, employee or
+    /// amount data.
+    pub fn validate_settlement_receipt(
+        env: Env,
+        receipt_id: BytesN<32>,
+    ) -> Result<(), PaymentError> {
+        if Self::is_settlement_receipt_used(env, receipt_id) {
+            return Err(PaymentError::SettlementReceiptAlreadyUsed);
+        }
+        Ok(())
     }
 
     /// Returns true when the supplied settlement receipt has been consumed.
