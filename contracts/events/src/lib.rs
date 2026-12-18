@@ -2338,7 +2338,10 @@ pub fn emit_fallback_funding_source_removed(e: &Env) {
 
 /// Emitted when a settlement receipt reference is consumed to finalize a run
 /// (#1169). The receipt reference itself is deliberately not emitted.
-pub fn emit_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
+///
+/// Distinct from [`emit_settlement_receipt_consumed`], which is the
+/// company/period-level receipt event emitted by the payment executor.
+pub fn emit_run_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
     publish(
         e,
         (
@@ -2370,5 +2373,50 @@ pub fn emit_delegation_expired(e: &Env, delegator: Address, expires_at: u64) {
         e,
         (payroll_topic(), Symbol::new(e, "delegation_expired")),
         (delegator, expires_at),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Settlement integrity events (#1069, #1070, #1071)
+//
+// Payloads carry only opaque identifiers, revision counters, and flags. They
+// never carry salary amounts, per-run reservation amounts, employee
+// addresses, policy contents, or free-form reason strings.
+// ---------------------------------------------------------------------------
+
+/// Emitted when a retention policy change is recorded as a new lineage
+/// revision (#1069). The policy windows themselves are published separately
+/// by [`emit_retention_policy_set`]; this event only links the revision to
+/// its parent so indexers can rebuild the lineage.
+pub fn emit_retention_policy_revised(e: &Env, revision: u32, parent_revision: u32) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "retention_policy_revised")),
+        (revision, parent_revision, e.ledger().timestamp()),
+    );
+}
+
+/// Emitted when a draft's approval snapshot pins the payroll configuration
+/// revision it was approved under (#1070).
+pub fn emit_config_version_pinned(e: &Env, draft_id: u64, config_revision: u64) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "config_version_pinned")),
+        (draft_id, config_revision),
+    );
+}
+
+/// Emitted when part of a pending run's treasury reservation is released
+/// (#1071). The released amount is deliberately omitted: the aggregate locked
+/// total is already published by [`emit_locked_funds_updated`], and a per-run
+/// figure could reveal salary information for small runs.
+pub fn emit_run_reserve_partially_released(e: &Env, run_id: u64, fully_released: bool) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "run_reserve_partially_released"),
+        ),
+        (run_id, fully_released),
     );
 }
