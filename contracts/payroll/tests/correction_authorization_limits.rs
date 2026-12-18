@@ -352,6 +352,31 @@ fn non_admin_cannot_set_limits() {
 }
 
 #[test]
+fn non_admin_cannot_submit_batch_correction_request() {
+    let env = Env::default();
+    let (payroll, admin) = setup_payroll(&env);
+    let period = Symbol::new(&env, "batch_auth");
+
+    payroll.set_correction_auth_limits(&admin, &1u32, &100i128, &10u32);
+    let draft_id = payroll.create_run_draft(&admin, &1_000i128, &2u32, &period);
+    let stranger = Address::generate(&env);
+
+    assert!(payroll
+        .try_amend_run_draft(&stranger, &draft_id, &1_050i128, &5u32)
+        .is_err());
+    assert_eq!(
+        payroll.get_run_draft(&draft_id).total_amount,
+        1_000,
+        "an unauthorized batch correction must not alter the draft"
+    );
+    assert_eq!(
+        payroll.get_correction_usage(&period),
+        CorrectionUsage::ZERO,
+        "an unauthorized batch correction must not consume the authorization budget"
+    );
+}
+
+#[test]
 fn negative_amount_ceiling_is_rejected() {
     let env = Env::default();
     let (payroll, admin) = setup_payroll(&env);

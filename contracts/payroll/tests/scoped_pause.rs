@@ -4,6 +4,7 @@
 
 mod common;
 
+use pause_manager::{PauseCategory, PauseManager, PauseManagerClient};
 use payroll::PauseScope;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{Address, Env};
@@ -122,4 +123,26 @@ fn test_multiple_scopes_independent() {
     client.clear_scope_pause(&admin, &PauseScope::Approval);
     assert!(!client.is_scope_paused(&PauseScope::Funding));
     assert!(!client.is_scope_paused(&PauseScope::Approval));
+}
+
+#[test]
+fn test_is_paused_reports_pause_manager_state() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _token, _employee) = common::setup(&env);
+    let admin = client.get_addresses().admin;
+
+    assert!(!client.is_paused());
+
+    let pause_manager_id = env.register(PauseManager, ());
+    let pause_manager = PauseManagerClient::new(&env, &pause_manager_id);
+    pause_manager.initialize(&Address::generate(&env));
+    client.set_pause_manager(&admin, &pause_manager_id);
+
+    assert!(!client.is_paused());
+    pause_manager.pause_category(&PauseCategory::Payroll);
+    assert!(client.is_paused());
+
+    pause_manager.unpause_category(&PauseCategory::Payroll);
+    assert!(!client.is_paused());
 }

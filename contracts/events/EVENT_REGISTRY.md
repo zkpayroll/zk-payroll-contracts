@@ -20,6 +20,10 @@ and update this registry whenever a topic or payload shape changes.
 - `BytesN<32>` values are hashes, commitments, nullifiers, or IDs;
   `Address` values are account/contract identifiers; `i128` amounts are raw
   token units.
+- Payroll lifecycle event schemas use the same per-event version recorded in
+  the snapshots. Their version is off-chain metadata and must not be added to
+  the published topics or payloads; bump it only when that event's wire shape
+  changes.
 
 ## `registry.json`
 
@@ -108,6 +112,7 @@ and update this registry whenever a topic or payload shape changes.
 | `payment_executor.PeriodClosed` | `PeriodClosed:Symbol → *:u64` | `period_id:u32` |
 | `payment_executor.PeriodCreated` | `PeriodCreated:Symbol → *:u64` | `period_id:u32` |
 | `payment_executor.PeriodReopened` | `PeriodReopened:Symbol → *:u64` | `period_id:u32` |
+| `payment_executor.SettlementReceiptConsumed` | `SettlementReceiptConsumed:Symbol → *:u64` | `period:u32, payment_count:u32` |
 
 ## `salary_commitment.json`
 

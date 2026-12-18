@@ -243,9 +243,11 @@ pub use historic_data_safeguards::{
 /// Temporary approver delegation controls (#636).
 pub mod approver_delegation;
 pub use approver_delegation::{
-    delegate_approver, get_active_delegation, is_delegation_active, resolve_effective_approver,
-    revoke_delegation, ApproverDelegationRecord, DelegationError, DelegationKey,
-    MAX_DELEGATION_DURATION_SECONDS,
+    delegate_approver, get_active_delegation, is_delegation_active, require_delegate_authority,
+    resolve_effective_approver, revoke_delegation, validate_delegate_authority,
+    ApproverDelegationRecord, DelegationError, DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
+    resolve_effective_approver, revoke_delegation, ApproverDelegationRecord, DelegationError,
+    DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
 };
 
 /// Payroll run amendment validation (#635).
@@ -261,6 +263,19 @@ pub use recurring_schedule::{
     advance_schedule_by_time, create_schedule, get_schedule, get_schedule_state,
     is_valid_transition, transition_schedule, ScheduleKey, SchedulePeriod, ScheduleState,
     ScheduleTransitionError,
+};
+
+/// Settlement receipt replay prevention (#1169).
+pub mod settlement_receipt;
+pub use settlement_receipt::{
+    consume_settlement_receipt, is_settlement_receipt_consumed, validate_settlement_receipt,
+    SettlementReceiptError, SettlementReceiptKey,
+};
+
+/// Salary commitment uniqueness within a payroll batch (#1173, #1175).
+pub mod commitment_uniqueness;
+pub use commitment_uniqueness::{
+    has_duplicate_commitment, require_unique_commitments, CommitmentUniquenessError,
 };
 
 /// Settlement timeout recovery boundaries (#1093).
@@ -449,6 +464,38 @@ pub struct PayrollRun {
     /// zero hash indicates no note has been bound yet, the same convention
     /// `metadata_hash` already uses.
     pub note_hash: BytesN<32>,
+}
+
+/// Canonical fields used to derive a payroll metadata digest.
+///
+/// The contract hashes this XDR-encoded record with a versioned domain
+/// separator, so callers do not need to agree on ad-hoc field concatenation.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PayrollMetadataPreimage {
+    pub schema_version: u32,
+    pub period: Symbol,
+    pub company_id: BytesN<32>,
+    pub employee_batch_hash: BytesN<32>,
+    pub commitment_root: BytesN<32>,
+}
+
+/// Stable cancellation reason categories stored separately from the legacy
+/// caller-supplied reason symbol.
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PayrollCancellationReasonCode {
+    /// Operator stopped the run for operational reasons.
+    Administrative = 0,
+    /// The batch must be corrected and resubmitted.
+    DataCorrection = 1,
+    /// The run duplicates an earlier payroll submission.
+    DuplicateRun = 2,
+    /// The run violates a payroll policy.
+    PolicyViolation = 3,
+    /// Legacy/free-form reason or a reason outside the defined categories.
+    Other = 4,
 }
 
 /// Immutable result binding for a client-supplied idempotency key.
@@ -1605,6 +1652,14 @@ pub struct ConfigLedgerEntry {
     pub timestamp: u64,
 }
 
+/// Separate storage namespace for cancellation reason codes so existing
+/// `DataKey` discriminants and contract-spec limits remain unchanged.
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CancellationReasonKey {
+    CancelledBatchReasonCode(u64),
+}
+
 #[contracttype]
 pub enum DataKey {
     Addresses,
@@ -2105,7 +2160,7 @@ impl Payroll {
     }
 
     /// Non-panicking pause probe shared by the panicking and checked paths.
-    fn is_paused(e: &Env) -> bool {
+    fn is_paused_internal(e: &Env) -> bool {
         match e
             .storage()
             .persistent()
@@ -2131,7 +2186,7 @@ impl Payroll {
         if status.payroll_paused || status.treasury_paused || status.audit_paused || status.admin_paused {
             panic!("Payroll operations are paused");
         }
-        if Self::is_paused(e) {
+        if Self::is_paused_internal(e) {
             panic!("Payroll is paused");
         }
     }
@@ -2305,6 +2360,14 @@ impl Payroll {
     /// Read-only and safe to call from any context.
     pub fn is_scope_paused(e: Env, scope: PauseScope) -> bool {
         scoped_pause::is_scope_paused(&e, scope)
+    }
+
+    /// Return `true` when the configured pause manager reports any pause
+    /// category as active. Returns `false` when no pause manager is configured.
+    ///
+    /// Read-only and safe to call from any context.
+    pub fn is_paused(e: Env) -> bool {
+        Self::is_paused_internal(&e)
     }
 
     // ── Issue #620: contract execution initiator authorization ─────────────
@@ -3463,6 +3526,26 @@ impl Payroll {
         )
     }
 
+    /// Guard the lifecycle writers of a pending run (#1178).
+    ///
+    /// `finalize_payroll_run`, `cancel_payroll_run_with_reason` and
+    /// `expire_pending_run` locate their run through `PendingRun`, so without
+    /// this check they would overwrite whatever state the run had reached via
+    /// `transition_payroll_run_state` (for example finalizing a `Failed` run,
+    /// or cancelling one that is already `Confirming`). Finalization is the
+    /// compound settlement step `Submitted -> Confirming ->
+    /// ReconciliationRequired`, so it is also accepted straight from
+    /// `Submitted`. The panic carries no run data.
+    fn require_pending_run_state_transition(e: &Env, run_id: u64, next: PayrollRunState) {
+        let current = Self::get_payroll_run_state_internal(e, run_id);
+        let allowed = Self::is_allowed_payroll_state_transition_internal(current, next)
+            || (current == PayrollRunState::Submitted
+                && next == PayrollRunState::ReconciliationRequired);
+        if !allowed {
+            panic!("Invalid payroll state transition");
+        }
+    }
+
     fn is_payroll_run_finalized_internal(e: &Env, run_id: u64) -> bool {
         e.storage()
             .persistent()
@@ -3727,6 +3810,38 @@ impl Payroll {
             && !checkpoint.completed
             && checkpoint.state == BatchCheckpointState::Failed
             && checkpoint.last_checkpoint_index < expected_payment_count
+    }
+
+    /// Evaluate retry eligibility and emit a privacy-safe result for
+    /// settlement indexers. Use `is_failed_payout_retry_eligible` for a
+    /// side-effect-free read.
+    pub fn check_failed_payout_retry_eligibility(
+        e: Env,
+        employer: Address,
+        batch_root: BytesN<32>,
+        asset: Address,
+        execution_nonce: BytesN<32>,
+        expected_payment_count: u32,
+    ) -> bool {
+        let eligible = Self::is_failed_payout_retry_eligible(
+            e.clone(),
+            employer.clone(),
+            batch_root.clone(),
+            asset.clone(),
+            execution_nonce.clone(),
+            expected_payment_count,
+        );
+
+        payroll_events::emit_failed_payout_retry_eligibility_checked(
+            &e,
+            employer,
+            batch_root,
+            asset,
+            execution_nonce,
+            expected_payment_count,
+            eligible,
+        );
+        eligible
     }
 
     /// Explicitly resume a failed payout batch after checking its checkpoint.
@@ -4241,6 +4356,36 @@ impl Payroll {
         Self::get_payroll_run_state_internal(&e, run_id)
     }
 
+    /// Query the canonical state for a payroll run, returning `None` when the
+    /// run does not exist instead of panicking.
+    pub fn get_payroll_execution_state(e: Env, run_id: u64) -> Option<PayrollRunState> {
+        if let Some(state) = e
+            .storage()
+            .persistent()
+            .get::<_, PayrollRunState>(&DataKey::PayrollState(run_id))
+        {
+            return Some(state);
+        }
+
+        if let Some(run) = e
+            .storage()
+            .persistent()
+            .get::<_, PayrollRun>(&DataKey::PayrollRun(run_id))
+        {
+            return Some(match run.reconciliation_status {
+                ReconciliationStatus::Reconciled => PayrollRunState::Completed,
+                ReconciliationStatus::Unreconciled | ReconciliationStatus::Failed => {
+                    PayrollRunState::ReconciliationRequired
+                }
+            });
+        }
+
+        e.storage()
+            .persistent()
+            .has(&DataKey::PendingRun(run_id))
+            .then_some(PayrollRunState::Submitted)
+    }
+
     /// Admin-only state transition hook for conformance tests and operations.
     pub fn transition_payroll_run_state(
         e: Env,
@@ -4270,6 +4415,14 @@ impl Payroll {
             )
         {
             panic!("Cannot submit proofs for a finalized payroll run");
+        }
+        // #1178: a pending run still holds a funds reservation that only
+        // `cancel_payroll_run` / `expire_pending_run` release. Moving it to a
+        // terminal state here would strand that reservation.
+        if Self::is_terminal_payroll_state_internal(next_state)
+            && e.storage().persistent().has(&DataKey::PendingRun(run_id))
+        {
+            panic!("Pending run must be cancelled or expired through its lifecycle entrypoint");
         }
 
         Self::record_payroll_run_state(&e, run_id, next_state);
@@ -4412,6 +4565,28 @@ impl Payroll {
         e.storage().persistent().set(&key, &true);
 
         payroll_events::emit_metadata_committed(&e, metadata_hash);
+    }
+
+    /// Compute the deterministic digest for structured off-chain payroll
+    /// metadata. The hash uses a versioned domain separator and canonical XDR.
+    pub fn compute_payroll_metadata_hash(
+        e: Env,
+        metadata: PayrollMetadataPreimage,
+    ) -> BytesN<32> {
+        let mut preimage = Bytes::from_slice(&e, b"zk-payroll-metadata-v1");
+        preimage.append(&metadata.to_xdr(&e));
+        e.crypto().sha256(&preimage).into()
+    }
+
+    /// Compute and pre-commit a canonical metadata digest in one call.
+    pub fn commit_payroll_metadata(
+        e: Env,
+        admin: Address,
+        metadata: PayrollMetadataPreimage,
+    ) -> BytesN<32> {
+        let metadata_hash = Self::compute_payroll_metadata_hash(e.clone(), metadata);
+        Self::commit_metadata_hash(e, admin, metadata_hash.clone());
+        metadata_hash
     }
 
     /// Bound a pre-committed metadata hash to an existing payroll run.
@@ -5012,6 +5187,11 @@ impl Payroll {
         if e.storage().persistent().has(&run_key) {
             panic!("Cannot cancel: run has already been executed");
         }
+        Self::require_pending_run_state_transition(
+            &e,
+            run_id,
+            PayrollRunState::ReconciliationRequired,
+        );
 
         // Release locked funds reservation (#343)
         Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
@@ -5066,7 +5246,13 @@ impl Payroll {
     /// This function serves as a high-priority escape hatch: it deliberately
     /// does NOT require the system to be unpaused. An admin who can pause the
     /// system can also cancel a pending run while paused, enabling rapid cleanup.
-    pub fn cancel_payroll_run_with_reason(e: Env, admin: Address, run_id: u64, reason: Symbol) {
+    fn cancel_payroll_run_internal(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+        reason: Symbol,
+        reason_code: PayrollCancellationReasonCode,
+    ) {
         Self::validate_run_id(run_id);
         Payroll::validate_symbol_not_empty(&e, &reason, "reason");
         let addrs: ContractAddresses = e
@@ -5093,6 +5279,7 @@ impl Payroll {
             .persistent()
             .get(&pending_key)
             .expect("Pending run not found");
+        Self::require_pending_run_state_transition(&e, run_id, PayrollRunState::Cancelled);
 
         // Release locked funds reservation (#343)
         Self::subtract_locked_funds(&e, addrs.token.clone(), pending_run.total_amount);
@@ -5111,6 +5298,12 @@ impl Payroll {
         e.storage()
             .persistent()
             .set(&DataKey::CancelledBatchRecord(run_id), &cancel_status);
+        e.storage()
+            .persistent()
+            .set(
+                &CancellationReasonKey::CancelledBatchReasonCode(run_id),
+                &reason_code,
+            );
 
         // Remove the pending run from storage if present
         e.storage().persistent().remove(&pending_key);
@@ -5127,6 +5320,37 @@ impl Payroll {
         // draft hashes, or a caller-supplied free-form reason.
         payroll_events::emit_run_cancelled(&e, run_id, admin.clone());
         Self::emit_treasury_balance_snapshot(&e, addrs.token, Symbol::new(&e, "run_cancelled"));
+    }
+
+    /// Cancel a pending run with a stable, machine-readable reason category.
+    pub fn cancel_payroll_run_with_code(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+        reason_code: PayrollCancellationReasonCode,
+    ) {
+        let reason = match reason_code {
+            PayrollCancellationReasonCode::Administrative => Symbol::new(&e, "administrative"),
+            PayrollCancellationReasonCode::DataCorrection => Symbol::new(&e, "data_correction"),
+            PayrollCancellationReasonCode::DuplicateRun => Symbol::new(&e, "duplicate_run"),
+            PayrollCancellationReasonCode::PolicyViolation => Symbol::new(&e, "policy_violation"),
+            PayrollCancellationReasonCode::Other => Symbol::new(&e, "other"),
+        };
+        Self::cancel_payroll_run_internal(e, admin, run_id, reason, reason_code);
+    }
+
+    /// Cancel a pending payroll run while preserving its legacy reason symbol.
+    ///
+    /// Legacy callers are classified as `Other`; callers that need a stable
+    /// category should use `cancel_payroll_run_with_code`.
+    pub fn cancel_payroll_run_with_reason(e: Env, admin: Address, run_id: u64, reason: Symbol) {
+        Self::cancel_payroll_run_internal(
+            e,
+            admin,
+            run_id,
+            reason,
+            PayrollCancellationReasonCode::Other,
+        );
     }
 
     /// Alias for cancel_payroll_run_with_reason
@@ -5405,13 +5629,24 @@ impl Payroll {
         let verifier = ProofVerifierClient::new(&e, &addrs.verifier);
         let commitment_client = SalaryCommitmentContractClient::new(&e, &addrs.commitment);
 
+        // Issue #1173: resolve every commitment up front and reject the batch
+        // before any proof or transfer if two entries share one commitment.
+        let mut commitments: Vec<BytesN<32>> = Vec::new(&e);
+        for employee in employees.iter() {
+            commitments.push_back(commitment_client.get_commitment(&employee).commitment);
+        }
+        if let Err(err) =
+            commitment_uniqueness::require_unique_commitments(&e, run_id, &commitments)
+        {
+            panic!("{}", err.message());
+        }
+
         for i in 0..count {
             let proof = proofs.get(i).unwrap();
             let amount = amounts.get(i).unwrap();
             let employee = employees.get(i).unwrap();
 
-            let commitment_struct = commitment_client.get_commitment(&employee);
-            let commitment = commitment_struct.commitment;
+            let commitment = commitments.get(i).unwrap();
 
             // Duplicate payout instruction detection: record this instruction
             // or reject it if it was already processed for this run.
@@ -5624,14 +5859,25 @@ impl Payroll {
         let verifier = ProofVerifierClient::new(&e, &addrs.verifier);
         let commitment_client = SalaryCommitmentContractClient::new(&e, &addrs.commitment);
 
+        // Issue #1173: resolve every commitment up front and reject the batch
+        // before any proof or transfer if two entries share one commitment.
+        let mut commitments: Vec<BytesN<32>> = Vec::new(&e);
+        for employee in employees.iter() {
+            commitments.push_back(commitment_client.get_commitment(&employee).commitment);
+        }
+        if let Err(err) =
+            commitment_uniqueness::require_unique_commitments(&e, run_id, &commitments)
+        {
+            panic!("{}", err.message());
+        }
+
         for i in 0..count {
             let proof = proofs.get(i).unwrap();
             let ref_id = proof_refs.get(i).unwrap();
             let amount = amounts.get(i).unwrap();
             let employee = employees.get(i).unwrap();
 
-            let commitment_struct = commitment_client.get_commitment(&employee);
-            let commitment = commitment_struct.commitment;
+            let commitment = commitments.get(i).unwrap();
 
             // Duplicate payout instruction detection: record this instruction
             // or reject it if it was already processed for this run.
@@ -6876,6 +7122,41 @@ impl Payroll {
         }
     }
 
+    /// Finalize a run as `Reconciled` against a settlement receipt (#1169).
+    ///
+    /// `receipt_ref` is the opaque 32-byte settlement evidence for the run.
+    /// It is consumed on success and rejected for every later call, so the
+    /// same evidence can never settle two runs. All of
+    /// `update_reconciliation_status`'s checks (admin auth, pause, final
+    /// state) apply. A rejected call consumes nothing. The receipt is never
+    /// emitted; the `settlement_receipt_consumed` event carries only
+    /// `(run_id, consumed_at)`.
+    pub fn finalize_settlement_with_receipt(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+        receipt_ref: BytesN<32>,
+    ) {
+        if let Err(err) = settlement_receipt::validate_settlement_receipt(&e, &receipt_ref) {
+            panic!("{}", err.message());
+        }
+        Self::update_reconciliation_status(
+            e.clone(),
+            admin,
+            run_id,
+            ReconciliationStatus::Reconciled,
+        );
+        if let Err(err) = settlement_receipt::consume_settlement_receipt(&e, run_id, &receipt_ref)
+        {
+            panic!("{}", err.message());
+        }
+    }
+
+    /// Return `true` iff `receipt_ref` has already settled a run (#1169).
+    pub fn is_settlement_receipt_consumed(e: Env, receipt_ref: BytesN<32>) -> bool {
+        settlement_receipt::is_settlement_receipt_consumed(&e, &receipt_ref)
+    }
+
     /// Update the reconciliation status of a completed payroll run.
     ///
     /// Only the `admin` may update the reconciliation status.
@@ -7112,6 +7393,7 @@ impl Payroll {
             panic!("Unauthorized");
         }
         admin.require_auth();
+        Self::require_company_active(&e);
 
         let mut draft: PayrollRunDraft = e
             .storage()
@@ -8299,8 +8581,8 @@ impl Payroll {
     /// Set the company lifecycle state.
     ///
     /// Only the admin may call. After setting to anything other than `Active`,
-    /// all subsequent `prepare_payroll_run` and `batch_process_payroll` calls
-    /// will be rejected with a descriptive error until the state is restored
+    /// subsequent `prepare_payroll_run`, `batch_process_payroll`, and
+    /// `submit_run_draft` calls will be rejected until the state is restored
     /// to `Active`.
     ///
     /// Locked while any payroll run is prepared but not yet resolved (#253):
@@ -9233,6 +9515,7 @@ impl Payroll {
             .persistent()
             .get(&pending_key)
             .expect("Pending run not found");
+        Self::require_pending_run_state_transition(&e, run_id, PayrollRunState::Cancelled);
 
         let period: Symbol = e
             .storage()
@@ -10815,7 +11098,7 @@ impl Payroll {
         new_obligation_root: &BytesN<32>,
         new_metadata_hash: &BytesN<32>,
     ) -> Result<AmendmentPreflight, ApprovalInvalidationError> {
-        if Self::is_paused(e) {
+        if Self::is_paused_internal(e) {
             return Err(ApprovalInvalidationError::Paused);
         }
         let addrs: ContractAddresses = e
@@ -11839,6 +12122,19 @@ impl Payroll {
         e.storage()
             .persistent()
             .get(&DataKey::CancelledBatchRecord(run_id))
+    }
+
+    /// Return the stable cancellation category when it was recorded.
+    ///
+    /// `None` is also returned for cancellation records created before
+    /// structured reason codes were introduced.
+    pub fn get_cancelled_batch_reason_code(
+        e: Env,
+        run_id: u64,
+    ) -> Option<PayrollCancellationReasonCode> {
+        e.storage()
+            .persistent()
+            .get(&CancellationReasonKey::CancelledBatchReasonCode(run_id))
     }
 
     // ?? Issue #352: Payroll Batch Split Validation ??????????????????????????????????

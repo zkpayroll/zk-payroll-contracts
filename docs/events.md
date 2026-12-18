@@ -432,6 +432,23 @@ payroll run. `resolved_at` is the ledger timestamp used in the review record.
 |----------|-----------|
 | `MEDIUM` (exception disposition) | Audit dashboards, reconciliation tools, compliance indexers |
 
+### `payroll / failed_payout_retry_eligibility_checked`
+
+Emitted by `check_failed_payout_retry_eligibility` when an operator requests an
+evented retry-eligibility result. Use `is_failed_payout_retry_eligible` when an
+event is not needed.
+
+```
+topics[0]  Symbol("payroll")
+topics[1]  Symbol("failed_payout_retry_eligibility_checked")
+data       (Address employer, BytesN<32> batch_root, Address asset,
+            BytesN<32> execution_nonce, u32 expected_payment_count,
+            bool eligible)
+```
+
+The event contains no employee identifiers, salary values, proof bytes, or
+payment instructions.
+
 ### `PeriodCreated` ? `payment_executor`
 
 Emitted when a new payroll period is opened for a company. Periods are

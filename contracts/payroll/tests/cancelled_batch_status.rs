@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 use ::token::{Token, TokenClient};
-use payroll::{Payroll, PayrollClient};
+use payroll::{Payroll, PayrollCancellationReasonCode, PayrollClient, PayrollRunState};
 use proof_verifier::{ProofVerifier, ProofVerifierClient, VerificationKey};
 use salary_commitment::{SalaryCommitmentContract, SalaryCommitmentContractClient};
 use soroban_sdk::testutils::Address as _;
@@ -118,4 +118,37 @@ fn test_cancelled_batch_status_returns_metadata() {
     assert_eq!(status.employee_count, 1);
     assert_eq!(status.total_amount, 50_000);
     assert!(status.is_cancelled);
+}
+
+#[test]
+fn test_structured_cancellation_reason_and_execution_state_are_queryable() {
+    let env = Env::default();
+    let (payroll, admin, _treasury, _treasury_owner, employee) = setup_payroll(&env);
+
+    assert_eq!(payroll.get_payroll_execution_state(&999), None);
+
+    let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 50_000);
+    let nonce = test_nonce(&env, 41);
+    let run_id = payroll.prepare_payroll_run(&proofs, &amounts, &employees, &50_000, &nonce, &None);
+
+    assert_eq!(
+        payroll.get_payroll_execution_state(&run_id),
+        Some(PayrollRunState::Submitted)
+    );
+    payroll.cancel_payroll_run_with_code(
+        &admin,
+        &run_id,
+        &PayrollCancellationReasonCode::DataCorrection,
+    );
+
+    assert_eq!(
+        payroll.get_cancelled_batch_reason_code(&run_id),
+        Some(PayrollCancellationReasonCode::DataCorrection)
+    );
+    assert_eq!(
+        payroll.get_payroll_execution_state(&run_id),
+        Some(PayrollRunState::Cancelled)
+    );
+    let status = payroll.get_cancelled_batch_status(&run_id).unwrap();
+    assert_eq!(status.reason, Symbol::new(&env, "data_correction"));
 }

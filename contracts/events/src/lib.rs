@@ -396,6 +396,35 @@ pub fn emit_batch_checkpoint_updated(
     );
 }
 
+/// Emitted when a caller checks whether an incomplete failed payout can be
+/// retried. The payload contains only opaque execution identifiers and a
+/// boolean result.
+pub fn emit_failed_payout_retry_eligibility_checked(
+    e: &Env,
+    employer: Address,
+    batch_root: BytesN<32>,
+    asset: Address,
+    execution_nonce: BytesN<32>,
+    expected_payment_count: u32,
+    eligible: bool,
+) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "failed_payout_retry_eligibility_checked"),
+        ),
+        (
+            employer,
+            batch_root,
+            asset,
+            execution_nonce,
+            expected_payment_count,
+            eligible,
+        ),
+    );
+}
+
 /// Emitted when a batch checkpoint is resumed after an interruption.
 pub fn emit_batch_checkpoint_resumed(
     e: &Env,
@@ -860,6 +889,24 @@ pub fn emit_executor_payment_processed(
         e,
         (Symbol::new(e, "PayrollProcessed"), company_id),
         (employee, amount, period),
+    );
+}
+
+/// Emitted when `execute_batch_with_receipt` settles a batch and consumes its
+/// settlement receipt.
+///
+/// The payload is limited to the company, period and number of payments
+/// settled. The receipt ID, employee addresses and amounts are deliberately
+/// excluded: receipt IDs are opaque idempotency handles that could otherwise be
+/// correlated with off-chain settlement records.
+///
+/// A rejected replay emits nothing: the call fails, so Soroban discards any
+/// events it would have published.
+pub fn emit_settlement_receipt_consumed(e: &Env, company_id: u64, period: u32, payment_count: u32) {
+    publish(
+        e,
+        (Symbol::new(e, "SettlementReceiptConsumed"), company_id),
+        (period, payment_count),
     );
 }
 
@@ -2235,6 +2282,33 @@ pub fn emit_treasury_reserve_authorizer_removed(e: &Env, company_id: u64, author
     );
 }
 
+/// `authority` value of `treas_rel_authd`: the contract admin approved the
+/// release.
+pub const RESERVE_AUTHORITY_ADMIN: u32 = 0;
+
+/// `authority` value of `treas_rel_authd`: an address granted reserve
+/// authority for the company approved the release.
+pub const RESERVE_AUTHORITY_COMPANY: u32 = 1;
+
+/// Emitted when a treasury reserve release is authorized (#1187).
+///
+/// Records who approved the release and under which authority so auditors
+/// can follow reserve reductions without another lookup. The payload is
+/// `(company_id, authorizer, authority)` only: no amount, balance, salary,
+/// employee, or proof data.
+pub fn emit_treasury_reserve_release_authorized(
+    e: &Env,
+    company_id: u64,
+    authorizer: Address,
+    authority: u32,
+) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "treas_rel_authd")),
+        (company_id, authorizer, authority),
+    );
+}
+
 /// Emitted when a fallback funding source is configured (#787).
 pub fn emit_fallback_funding_source_set(e: &Env, treasury: Address, token: Address) {
     publish(
@@ -2250,5 +2324,51 @@ pub fn emit_fallback_funding_source_removed(e: &Env) {
         e,
         (payroll_topic(), Symbol::new(e, "fallback_funding_rem")),
         (),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Privacy-safe payroll integrity events (#1169, #1175, #1183)
+//
+// These payloads carry only opaque run identifiers, counts, ledger timestamps,
+// and reviewer addresses that are already public through delegation events.
+// They never carry salary amounts, employee addresses, commitment hashes,
+// settlement receipt references, proof bytes, or free-form reason strings.
+// ---------------------------------------------------------------------------
+
+/// Emitted when a settlement receipt reference is consumed to finalize a run
+/// (#1169). The receipt reference itself is deliberately not emitted.
+pub fn emit_settlement_receipt_consumed(e: &Env, run_id: u64, consumed_at: u64) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "settlement_receipt_consumed"),
+        ),
+        (run_id, consumed_at),
+    );
+}
+
+/// Emitted when every commitment in a payroll batch has been verified as
+/// distinct (#1173, #1175). Only the run identifier and the number of checked
+/// commitments are published; no commitment hash or employee is emitted.
+pub fn emit_commitment_uniqueness_verified(e: &Env, run_id: u64, checked: u32) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "commitment_uniqueness_verified"),
+        ),
+        (run_id, checked),
+    );
+}
+
+/// Emitted when an expired approver delegation is observed and cleared
+/// (#1183). The delegate and the delegator's free-form reason are omitted.
+pub fn emit_delegation_expired(e: &Env, delegator: Address, expires_at: u64) {
+    publish(
+        e,
+        (payroll_topic(), Symbol::new(e, "delegation_expired")),
+        (delegator, expires_at),
     );
 }

@@ -858,6 +858,21 @@ impl SalaryCommitmentContract {
         !Self::commitment_is_zero(&env, &commitment)
     }
 
+    /// Whether `commitment` is already reserved by an employee, active or
+    /// archived (issue #242).
+    ///
+    /// Read-only uniqueness preflight: `true` means `store_commitment`,
+    /// `update_commitment`, `rotate_commitment` and
+    /// `rotate_approved_commitment` would all reject the value. It does not
+    /// say which employee holds the value, so it cannot be used to map a
+    /// commitment back to an employee. The all-zero sentinel is never
+    /// reserved.
+    pub fn is_commitment_in_use(env: Env, commitment: BytesN<32>) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKey::CommitmentIndex(commitment))
+    }
+
     // -----------------------------------------------------------------------
     // Role guards
     // -----------------------------------------------------------------------
@@ -1122,6 +1137,8 @@ impl SalaryCommitmentContract {
 
 #[cfg(test)]
 mod commitment_equality_tests;
+#[cfg(test)]
+mod commitment_uniqueness_tests;
 
 #[cfg(test)]
 mod beneficiary_change_tests;
