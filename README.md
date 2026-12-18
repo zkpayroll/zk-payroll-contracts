@@ -1,6 +1,6 @@
 # ZK Payroll Contracts
 
-Privacy-first payroll smart contracts for Stellar/Soroban using zero-knowledge proofs.
+Privacy-first payroll smart contracts for Stellar/Soroban using zero-knowledge proofs. 
 
 ## Overview
 
