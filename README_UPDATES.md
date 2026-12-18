@@ -11,7 +11,7 @@
 ```rust
 payroll.cancel_payroll_run_with_reason(admin, run_id, Symbol::new("AUDIT_FAILED"));
 ```
-
+ 
 ### Issue #515: Period Cloning Validation ✅
 - **Location**: `contracts/payroll/src/lib.rs` (new function)
 - **Function**: `validate_period_for_cloning()`
