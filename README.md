@@ -1,7 +1,7 @@
 # ZK Payroll Contracts
 
 Privacy-first payroll smart contracts for Stellar/Soroban using zero-knowledge proofs. 
-
+ 
 ## Overview
 
 ZK Payroll Contracts enable companies to process payroll on-chain while keeping salary amounts private. Using Stellar's Protocol X-Ray ZK primitives (BN254, Poseidon), employers can prove payments were made without revealing exact amounts.
