@@ -55,6 +55,8 @@ pub mod import_source;
 use import_source::{require_authorized_source, validate_source_for_report};
 
 pub mod payroll_period_ownership;
+pub mod settlement_finality;
+pub mod export_integrity_validation;
 pub use payroll_period_ownership::{
     assert_payroll_period_owner, verify_payroll_period_owner, PayrollPeriodOwnership,
 };

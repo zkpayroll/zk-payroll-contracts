@@ -2198,6 +2198,8 @@ pub fn emit_interrupted_run_recovered(
 }
 
 // ---------------------------------------------------------------------------
+pub mod export_integrity;
+
 // Cross-asset treasury isolation events (#317)
 // ---------------------------------------------------------------------------
 
