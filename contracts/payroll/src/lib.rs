@@ -151,6 +151,8 @@ pub mod treasury_reservation;
 
 /// Settlement payout asset guard (#1067).
 pub mod settlement_asset_guard;
+pub mod payroll_run_cancellation;
+pub mod snapshot_freshness_guard;
 pub use settlement_asset_guard::SettlementAssetError;
 
 /// Retention policy revision lineage (#1069).
