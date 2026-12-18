@@ -2328,6 +2328,8 @@ pub fn emit_fallback_funding_source_removed(e: &Env) {
 }
 
 // ---------------------------------------------------------------------------
+pub mod settlement_finality;
+
 // Privacy-safe payroll integrity events (#1169, #1175, #1183)
 //
 // These payloads carry only opaque run identifiers, counts, ledger timestamps,
