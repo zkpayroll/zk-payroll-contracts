@@ -296,6 +296,7 @@ pub use commitment_uniqueness::{
 
 /// Settlement timeout recovery boundaries (#1093).
 pub mod settlement_timeout_recovery;
+pub mod timezone_boundary_validation;
 pub use settlement_timeout_recovery::{
     assert_settlement_recovery_allowed, check_settlement_recovery, SettlementRecoveryBoundary,
     SettlementRecoveryError, SettlementRecoveryOutcome, SettlementRecoveryPhase,

@@ -2377,6 +2377,9 @@ pub fn emit_delegation_expired(e: &Env, delegator: Address, expires_at: u64) {
 }
 
 // ---------------------------------------------------------------------------
+pub mod run_cancellation;
+pub mod snapshot_freshness;
+
 // Settlement integrity events (#1069, #1070, #1071)
 //
 // Payloads carry only opaque identifiers, revision counters, and flags. They
