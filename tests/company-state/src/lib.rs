@@ -4,7 +4,8 @@
 //! to gate whether a company's payroll can execute at all: per
 //! `docs/architecture/company-lifecycle-states-106.md`, "payroll execution
 //! is only permitted when the state is `Active`". These tests cover that
-//! gate as wired into `prepare_payroll_run` and `batch_process_payroll`, and
+//! gate as wired into `prepare_payroll_run`, `batch_process_payroll`, and
+//! `submit_run_draft`, and
 //! confirm the default (no state ever set) preserves existing Active
 //! behavior for deployments that predate this field.
 //!
@@ -263,6 +264,7 @@ mod tests {
     }
 
     #[test]
+    fn test_submit_run_draft_rejected_when_company_is_inactive() {
     fn test_submitting_draft_rejected_when_company_is_inactive() {
         for state in [
             CompanyState::Paused,
@@ -270,6 +272,12 @@ mod tests {
             CompanyState::Incomplete,
         ] {
             let env = Env::default();
+            let (payroll_client, admin, _employee) = setup(&env);
+            let draft_id = payroll_client.create_run_draft(
+                &admin,
+                &1000i128,
+                &1u32,
+                &soroban_sdk::Symbol::new(&env, "inactive"),
             let (payroll_client, admin, _) = setup(&env);
             let draft_id = payroll_client.create_run_draft(
                 &admin,
@@ -284,6 +292,30 @@ mod tests {
                 .is_err());
             assert_eq!(
                 payroll_client.get_run_draft(&draft_id).state,
+                payroll::RunDraftState::Pending
+            );
+        }
+    }
+
+    #[test]
+    fn test_submit_run_draft_succeeds_when_company_is_active() {
+        let env = Env::default();
+        let (payroll_client, admin, _employee) = setup(&env);
+        let draft_id = payroll_client.create_run_draft(
+            &admin,
+            &1000i128,
+            &1u32,
+            &soroban_sdk::Symbol::new(&env, "active"),
+        );
+
+        payroll_client.submit_run_draft(&admin, &draft_id);
+
+        assert_eq!(
+            payroll_client.get_run_draft(&draft_id).state,
+            payroll::RunDraftState::Submitted
+        );
+    }
+
                 RunDraftState::Pending
             );
         }
