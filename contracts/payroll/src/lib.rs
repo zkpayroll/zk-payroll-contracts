@@ -22,6 +22,8 @@ pub mod failure_reasons;
 use failure_reasons::{DryRunArgs, PayrollDryRunReport, PayrollFailureReason};
 
 pub mod period_boundaries;
+pub mod schedule_timezone_boundaries;
+pub mod payroll_export_integrity;
 pub use period_boundaries::{
     classify_window, close_boundary_reached, execution_error, ranges_overlap, validate_window_order,
     PayrollPeriodBoundaryError, PeriodBoundaryPhase,
