@@ -110,6 +110,8 @@ pub use batch_dependency_validation::{
 
 /// Draft payroll comparison snapshots (#710).
 pub mod draft_comparison_snapshots;
+pub mod approval_snapshot_freshness;
+pub mod settlement_finality_validation;
 pub use draft_comparison_snapshots::{
     compare_snapshots, create_snapshot, get_change_summary, validate_snapshot_limit,
     ComparisonResult, DraftComparisonError, DraftSnapshot, FieldChange,
