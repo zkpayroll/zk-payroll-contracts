@@ -684,7 +684,9 @@ impl AuditModule {
         if !parent.allow_delegation {
             return Err(AuditError::DelegationNotAllowed);
         }
-        if !scope_within(parent.max_scope, scope) {
+        // The delegation policy can never widen a grant: the delegate is bounded
+        // by the parent's own scope as well as by the policy ceiling.
+        if !scope_within(parent.scope, scope) || !scope_within(parent.max_scope, scope) {
             return Err(AuditError::DelegationExceedsParentScope);
         }
         require_future_expiration(&env, expiration_ledger)?;

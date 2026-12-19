@@ -1618,3 +1618,51 @@ fn delegated_grant_cannot_expand_past_issuance_expiry() {
         "a rejected extension must preserve the issued expiry"
     );
 }
+
+#[test]
+fn test_delegation_policy_cannot_widen_a_delegates_scope() {
+    let (env, contract_id) = setup();
+    let client = AuditModuleClient::new(&env, &contract_id);
+
+    let auditor = soroban_sdk::Address::generate(&env);
+    let delegate = soroban_sdk::Address::generate(&env);
+    let sub_delegate = soroban_sdk::Address::generate(&env);
+    let expiration = env.ledger().sequence() + 1_000;
+
+    client.generate_view_key(&auditor, &expiration);
+    client.approve_delegation(
+        &contract_id,
+        &auditor,
+        &true,
+        &AuditScope::FullCompany,
+        &expiration,
+    );
+    client.delegate_view_key(&auditor, &delegate, &AuditScope::EmployeeList, &expiration);
+    // Raising the policy ceiling must not raise what the delegate can pass on.
+    client.approve_delegation(
+        &auditor,
+        &delegate,
+        &true,
+        &AuditScope::FullCompany,
+        &expiration,
+    );
+
+    assert_eq!(
+        client.try_delegate_view_key(
+            &delegate,
+            &sub_delegate,
+            &AuditScope::FullCompany,
+            &expiration
+        ),
+        Err(Ok(AuditError::DelegationExceedsParentScope))
+    );
+    assert!(!client.verify_access(&sub_delegate));
+
+    client.delegate_view_key(
+        &delegate,
+        &sub_delegate,
+        &AuditScope::EmployeeList,
+        &expiration,
+    );
+    assert!(client.verify_access(&sub_delegate));
+}
