@@ -93,6 +93,27 @@ Do not bump `schema_version` for a change that only affects this
 repo's tests (e.g. reordering `case_*` calls) — only for an actual change
 to what gets published on-chain.
 
+## Validating and enforcing version compatibility
+
+The snapshot tests above catch a shape change if the fixture and the
+currently-emitted event disagree. They cannot, by themselves, catch an
+author who changes an event's shape, updates the fixture to match, and
+simply forgets to bump `schema_version` — both sides of that comparison
+would already agree.
+
+`tests/event_schema/src/compatibility.rs` adds the missing piece:
+`check_event_compatibility(event, old, new)` compares two `EventSchema`
+snapshots of the same event and flags it as incompatible if the shape
+changed without a version bump, or if the version decreased. It doesn't
+read git history itself — pass it whatever two snapshots you want to
+compare (e.g. a baseline you've pinned by hand vs. the current fixture).
+
+`tests/event_schema/src/release_readiness.rs` runs this (and other
+sanity checks — positive `schema_version`, unique data field names, no
+event key owned by two domains, release-critical payroll events present)
+against every checked-in fixture on every `cargo test` run, so these
+invariants are enforced continuously rather than only validated on demand.
+
 ## Employer onboarding fixtures
 
 `employer_onboarding.json` pins the cross-contract event shapes that SDK and
