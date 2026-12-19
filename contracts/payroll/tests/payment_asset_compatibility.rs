@@ -194,3 +194,56 @@ fn token_without_decimals_is_unreachable_once_precision_is_pinned() {
     let run_id = prepare(&env, &client, &employee, 2).expect("prepare after clearing pin");
     client.cancel_payroll_run(&admin, &run_id, &Symbol::new(&env, "test"));
 }
+
+#[test]
+fn rejected_precision_pins_leave_the_current_pin_in_place() {
+    let env = Env::default();
+    let (client, admin, _sac) = setup_with_sac(&env);
+    client.set_payment_asset_decimals(&admin, &7);
+
+    for decimals in [19, u32::MAX] {
+        assert_eq!(
+            client.try_set_payment_asset_decimals(&admin, &decimals),
+            Err(Ok(PaymentAssetCompatibilityError::InvalidDecimals))
+        );
+    }
+    assert_eq!(
+        client.try_clear_payment_asset_decimals(&Address::generate(&env)),
+        Err(Ok(PaymentAssetCompatibilityError::Unauthorized))
+    );
+    assert_eq!(client.get_payment_asset_decimals(), Some(7));
+}
+
+#[test]
+fn only_the_exact_token_precision_is_compatible() {
+    let env = Env::default();
+    let (client, admin, sac) = setup_with_sac(&env);
+
+    // Zero is a valid pin, so it must be compared rather than treated as unpinned.
+    for decimals in [0, 6, 8, 18] {
+        client.set_payment_asset_decimals(&admin, &decimals);
+        assert_eq!(client.get_payment_asset_decimals(), Some(decimals));
+        assert_eq!(
+            client.try_check_payment_asset_compat(&sac, &1),
+            Err(Ok(PaymentAssetCompatibilityError::DecimalsMismatch))
+        );
+    }
+
+    // Pinning again replaces the earlier value.
+    client.set_payment_asset_decimals(&admin, &7);
+    let result = client.check_payment_asset_compat(&sac, &1);
+    assert_eq!(result.asset_decimals, Some(7));
+}
+
+#[test]
+fn run_preparation_rejects_a_precision_mismatch() {
+    let env = Env::default();
+    let (client, _token, employee) = common::setup(&env);
+    let admin = client.get_addresses().admin;
+
+    client.set_payment_asset_decimals(&admin, &6);
+    assert!(prepare(&env, &client, &employee, 1).is_none());
+
+    client.set_payment_asset_decimals(&admin, &7);
+    assert!(prepare(&env, &client, &employee, 2).is_some());
+}
