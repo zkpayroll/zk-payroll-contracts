@@ -307,6 +307,8 @@ pub mod settlement_timeout_recovery;
 pub mod timezone_boundary_validation;
 /// Treasury balance reconciliation checkpoints and events (#1237).
 pub mod reconciliation;
+/// Contract event schema version compatibility events and checks (#1249).
+pub mod event_version_compatibility;
 pub use settlement_timeout_recovery::{
     assert_settlement_recovery_allowed, check_settlement_recovery, SettlementRecoveryBoundary,
     SettlementRecoveryError, SettlementRecoveryOutcome, SettlementRecoveryPhase,
