@@ -404,3 +404,40 @@ fn clearing_limits_restores_unrestricted_amendments() {
     payroll.amend_run_draft(&admin, &draft_id, &1_200i128, &3u32);
     assert_eq!(payroll.get_run_draft(&draft_id).amendment_count, 2);
 }
+
+#[test]
+fn non_admin_cannot_loosen_a_configured_policy() {
+    let env = Env::default();
+    let (payroll, admin) = setup_payroll(&env);
+    let period = Symbol::new(&env, "no_loosen");
+
+    set_count_ceiling(&payroll, &admin, 1);
+    let draft_id = payroll.create_run_draft(&admin, &1_000i128, &3u32, &period);
+    payroll.amend_run_draft(&admin, &draft_id, &1_100i128, &3u32);
+    let configured = payroll.get_correction_auth_limits();
+
+    // All-zero ceilings would switch enforcement off.
+    let stranger = Address::generate(&env);
+    assert!(payroll
+        .try_set_correction_auth_limits(&stranger, &0u32, &0i128, &0u32)
+        .is_err());
+
+    assert_eq!(payroll.get_correction_auth_limits(), configured);
+    assert!(payroll
+        .try_amend_run_draft(&admin, &draft_id, &1_200i128, &3u32)
+        .is_err());
+}
+
+#[test]
+fn rejected_negative_ceiling_keeps_the_current_policy() {
+    let env = Env::default();
+    let (payroll, admin) = setup_payroll(&env);
+
+    payroll.set_correction_auth_limits(&admin, &5u32, &1_000i128, &9u32);
+    let configured = payroll.get_correction_auth_limits();
+
+    assert!(payroll
+        .try_set_correction_auth_limits(&admin, &0u32, &-1i128, &0u32)
+        .is_err());
+    assert_eq!(payroll.get_correction_auth_limits(), configured);
+}
