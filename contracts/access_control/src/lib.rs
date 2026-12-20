@@ -1,4 +1,5 @@
 #![no_std]
+#![allow(deprecated)]
 
 //! Employer role change enforcement for the ZK Payroll system (issues #950, #951).
 //!
