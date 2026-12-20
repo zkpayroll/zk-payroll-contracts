@@ -171,6 +171,12 @@ pub use treasury_reservation::{
     unreserved_balance, ReservationIssue, ReservationOutcome, TreasuryReservationError,
 };
 
+/// Payroll run release readiness gate (#1244).
+pub mod payroll_release_readiness;
+pub use payroll_release_readiness::{
+    assert_release_ready, check_release_readiness, ReleaseReadiness, ReleaseReadinessError,
+};
+
 /// Fee reserve validation (#255).
 pub mod fee_reserve_validation;
 pub use fee_reserve_validation::{
