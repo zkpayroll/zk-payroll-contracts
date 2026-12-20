@@ -2385,6 +2385,7 @@ pub fn emit_delegation_expired(e: &Env, delegator: Address, expires_at: u64) {
 // ---------------------------------------------------------------------------
 pub mod run_cancellation;
 pub mod snapshot_freshness;
+pub mod treasury_balance_reconciliation;
 
 // Settlement integrity events (#1069, #1070, #1071)
 //
