@@ -177,9 +177,9 @@ fn test_failed_proposal_does_not_create_pending_record() {
     let attacker = Address::generate(&env);
     let new_employer = Address::generate(&env);
 
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         propose_employer_role_transfer(&env, company_id, &attacker, &new_employer);
-    });
+    }));
     assert!(result.is_err(), "attacker proposal should panic");
     assert!(
         get_pending_transfer(&env, company_id).is_none(),
@@ -227,9 +227,9 @@ fn test_failed_acceptance_leaves_state_unchanged() {
     let attacker = Address::generate(&env);
     propose_employer_role_transfer(&env, company_id, &employer, &incoming);
 
-    let _ = std::panic::catch_unwind(|| {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         accept_employer_role_transfer(&env, company_id, &attacker);
-    });
+    }));
 
     // Role record must still point at the original employer.
     let record = get_employer_role(&env, company_id);
@@ -298,9 +298,9 @@ fn test_cancelled_transfer_cannot_be_accepted_afterwards() {
     assert!(get_pending_transfer(&env, company_id).is_none());
 
     // Acceptance attempt must fail.
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         accept_employer_role_transfer(&env, company_id, &incoming);
-    });
+    }));
     assert!(
         result.is_err(),
         "acceptance of a cancelled transfer must panic"
@@ -338,27 +338,27 @@ fn test_revoked_employer_is_blocked_from_all_state_mutations() {
     let new_employer = Address::generate(&env);
 
     // propose transfer
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         propose_employer_role_transfer(&env, company_id, &employer, &new_employer);
-    });
+    }));
     assert!(
         result.is_err(),
         "revoked employer must not propose a transfer"
     );
 
     // cancel transfer (none exists, but the revocation check comes first)
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         cancel_employer_role_transfer(&env, company_id, &employer);
-    });
+    }));
     assert!(
         result.is_err(),
         "revoked employer must not cancel a transfer"
     );
 
     // require_active_employer
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         require_active_employer(&env, company_id, &employer);
-    });
+    }));
     assert!(
         result.is_err(),
         "revoked employer must not pass require_active_employer"
@@ -432,9 +432,9 @@ fn test_old_employer_cannot_act_after_accepted_transfer() {
     propose_employer_role_transfer(&env, company_id, &employer, &new_employer);
     accept_employer_role_transfer(&env, company_id, &new_employer);
 
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         require_active_employer(&env, company_id, &employer);
-    });
+    }));
     assert!(
         result.is_err(),
         "old employer must be rejected after transfer completes"
