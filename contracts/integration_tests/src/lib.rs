@@ -823,10 +823,12 @@ mod e2e {
 
     extern crate std;
 
+    type RunSettlement = (std::vec::Vec<(Address, i128)>, (u64, i128));
+
     /// Settlement events (`payment_executed`, `run_executed`) for the most
     /// recent run: the last `run_executed` plus the payments emitted since the
     /// run before it. Works whether `events().all()` holds one invocation or many.
-    fn last_run_settlement(env: &Env) -> Option<(std::vec::Vec<(Address, i128)>, (u64, i128))> {
+    fn last_run_settlement(env: &Env) -> Option<RunSettlement> {
         let all = env.events().all();
         let mut payments = std::vec::Vec::new();
         let mut run = None;

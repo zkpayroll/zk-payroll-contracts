@@ -44,13 +44,14 @@ fn matched_reconciliation_emits_privacy_safe_event() {
     assert_eq!(cp.stage, CheckpointStage::Execution);
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, data) = events.get(0).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
 
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "treas_recon_ok"));
 
-    let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
+    let data_vec: Vec<Val> = Vec::try_from_val(&env, &body.data).unwrap();
     // Payload is (run_id, stage, asset, timestamp) — no balance amounts.
     assert_eq!(data_vec.len(), 4);
     assert_eq!(
@@ -91,13 +92,14 @@ fn mismatch_reconciliation_emits_mismatch_event_without_amounts() {
     assert!(!cp.is_reconciled);
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, data) = events.get(0).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
 
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "treas_recon_mis"));
 
-    let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
+    let data_vec: Vec<Val> = Vec::try_from_val(&env, &body.data).unwrap();
     // Payload is (run_id, stage, asset, code, timestamp) — no amounts or deltas.
     assert_eq!(data_vec.len(), 5);
     assert_eq!(
@@ -120,13 +122,14 @@ fn negative_amount_is_rejected_and_emits_rejection_event() {
     assert_eq!(res, Err(TreasuryReconciliationError::NegativeAmount));
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, data) = events.get(0).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
 
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "treas_recon_rej"));
 
-    let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
+    let data_vec: Vec<Val> = Vec::try_from_val(&env, &body.data).unwrap();
     assert_eq!(data_vec.len(), 3);
     assert_eq!(
         u64::try_from_val(&env, &data_vec.get(0).unwrap()).unwrap(),
@@ -150,9 +153,10 @@ fn zero_balance_boundary_is_reconciled() {
 
     assert!(cp.is_reconciled);
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, _data) = events.get(0).unwrap();
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "treas_recon_ok"));
 }
 
@@ -164,8 +168,9 @@ fn emit_checkpoint_event_rejects_negative_actual_amount() {
     env.as_contract(&contract_id, || emit_checkpoint_event(&env, &cp));
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, _data) = events.get(0).unwrap();
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "treas_recon_rej"));
 }

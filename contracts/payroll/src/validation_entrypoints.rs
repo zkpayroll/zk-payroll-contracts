@@ -157,7 +157,10 @@ mod tests {
         );
         let invalid = String::from_str(&env, "not-a-transaction-hash");
 
-        assert_eq!(client.validate_transaction_hash_format(&valid), Ok(()));
+        assert_eq!(
+            client.try_validate_transaction_hash_format(&valid),
+            Ok(Ok(()))
+        );
         assert_eq!(
             client.try_validate_transaction_hash_format(&invalid),
             Err(Ok(PayoutConfirmationError::InvalidTransactionHash))

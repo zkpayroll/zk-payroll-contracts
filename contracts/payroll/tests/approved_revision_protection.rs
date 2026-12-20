@@ -230,18 +230,15 @@ fn test_amendment_rejects_stale_parent_revision_without_mutation() {
     );
     assert_eq!(ctx.payroll().get_draft_revision_head(&draft_id), Some(1));
 
-    let amended = ctx
-        .payroll()
-        .amend_draft_from_revision(
-            &ctx.admin,
-            &draft_id,
-            &1u64,
-            &12_000i128,
-            &2u32,
-            &digest(&ctx, 0x33),
-            &digest(&ctx, 0x34),
-        )
-        .unwrap();
+    let amended = ctx.payroll().amend_draft_from_revision(
+        &ctx.admin,
+        &draft_id,
+        &1u64,
+        &12_000i128,
+        &2u32,
+        &digest(&ctx, 0x33),
+        &digest(&ctx, 0x34),
+    );
     assert_ne!(
         amended.protected_content_hash,
         initial.protected_content_hash

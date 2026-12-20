@@ -445,7 +445,10 @@ fn only_the_authorized_admin_can_extend_the_retention_window() {
     assert!(matches!(unauthorized, Err(Err(_))));
 
     env.mock_all_auths();
-    assert_eq!(window_now(&env, &client, 1), extended);
+    assert_eq!(
+        crate::policy_error_tests::window_now(&env, &client, 1),
+        extended
+    );
 }
 
 #[test]

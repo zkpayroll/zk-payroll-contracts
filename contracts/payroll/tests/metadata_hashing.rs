@@ -26,7 +26,7 @@ fn metadata_hash_is_deterministic_and_domain_separated() {
     assert_eq!(first, repeated);
 
     let mut expected_preimage = Bytes::from_slice(&env, b"zk-payroll-metadata-v1");
-    expected_preimage.append(&input.to_xdr(&env));
+    expected_preimage.append(&input.clone().to_xdr(&env));
     let expected: BytesN<32> = env.crypto().sha256(&expected_preimage).into();
     assert_eq!(first, expected);
 

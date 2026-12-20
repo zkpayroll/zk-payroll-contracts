@@ -75,13 +75,14 @@ fn compatible_check_emits_evt_ver_ok_event() {
     assert_eq!(res, Ok(()));
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, data) = events.get(0).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
 
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "evt_ver_ok"));
 
-    let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
+    let data_vec: Vec<Val> = Vec::try_from_val(&env, &body.data).unwrap();
     // Payload is (requested_version, contract_version, timestamp)
     assert_eq!(data_vec.len(), 3);
     assert_eq!(
@@ -106,13 +107,14 @@ fn incompatible_check_emits_evt_ver_rej_event() {
     assert_eq!(res, Err(EventVersionCompatibilityError::UnsupportedVersion));
 
     let events = env.events().all();
-    assert_eq!(events.len(), 1);
-    let (_addr, topics, data) = events.get(0).unwrap();
+    let event_list = events.events();
+    assert_eq!(event_list.len(), 1);
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event_list[0].body;
 
-    let topic_sym = Symbol::try_from_val(&env, &topics.get(1).unwrap()).unwrap();
+    let topic_sym = Symbol::try_from_val(&env, body.topics.get(1).unwrap()).unwrap();
     assert_eq!(topic_sym, Symbol::new(&env, "evt_ver_rej"));
 
-    let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
+    let data_vec: Vec<Val> = Vec::try_from_val(&env, &body.data).unwrap();
     // Payload is (requested_version, contract_version, error_code, timestamp)
     assert_eq!(data_vec.len(), 4);
     assert_eq!(

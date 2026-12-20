@@ -267,9 +267,10 @@ pub use historic_data_safeguards::{
 /// Temporary approver delegation controls (#636).
 pub mod approver_delegation;
 pub use approver_delegation::{
-    delegate_approver, get_active_delegation, is_delegation_active, require_delegate_authority,
-    resolve_effective_approver, revoke_delegation, validate_delegate_authority,
-    ApproverDelegationRecord, DelegationError, DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
+    delegate_approver, expire_delegation, get_active_delegation, is_delegation_active,
+    require_delegate_authority, resolve_effective_approver, revoke_delegation,
+    validate_delegate_authority, ApproverDelegationRecord, DelegationError, DelegationKey,
+    MAX_DELEGATION_DURATION_SECONDS,
 };
 
 /// Payroll run amendment validation (#635).
@@ -302,6 +303,8 @@ pub use commitment_uniqueness::{
 
 /// Contract event schema version compatibility events and checks (#1249).
 pub mod event_version_compatibility;
+/// Privacy-safe event helpers and redaction types.
+pub mod events;
 /// Treasury balance reconciliation checkpoints and events (#1237).
 pub mod reconciliation;
 /// Settlement timeout recovery boundaries (#1093).
@@ -5416,6 +5419,64 @@ impl Payroll {
     /// Alias for cancel_payroll_run_with_reason
     pub fn cancel_payroll_run(e: Env, admin: Address, run_id: u64, reason: Symbol) {
         Self::cancel_payroll_run_with_reason(e, admin, run_id, reason);
+    }
+
+    /// Recover a timed-out pending payroll run within the allowed recovery
+    /// window and transition it to `PayrollRunState::Failed` so it can be
+    /// safely retried (#1093).
+    pub fn recover_timed_out_settlement(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+    ) -> SettlementRecoveryOutcome {
+        Self::require_not_paused(&e);
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .expect("Not initialized");
+        if admin != addrs.admin {
+            panic!("Unauthorized");
+        }
+        admin.require_auth();
+
+        let pending: PendingPayrollRun = e
+            .storage()
+            .persistent()
+            .get(&DataKey::PendingRun(run_id))
+            .expect("Pending run not found");
+
+        let state = Self::get_payroll_run_state_internal(&e, run_id);
+        if matches!(
+            state,
+            PayrollRunState::Completed
+                | PayrollRunState::Cancelled
+                | PayrollRunState::Failed
+                | PayrollRunState::Expired
+        ) {
+            panic!("Terminal run cannot be recovered");
+        }
+
+        let boundary = SettlementRecoveryBoundary {
+            timeout_seconds: SETTLEMENT_TIMEOUT_SECONDS,
+            max_window_seconds: MAX_SETTLEMENT_RECOVERY_WINDOW_SECONDS,
+        };
+        if let Err(err) = assert_settlement_recovery_allowed(&e, pending.prepared_at, &boundary) {
+            panic!("Settlement recovery rejected: code {}", err as u32);
+        }
+
+        e.storage()
+            .persistent()
+            .set(&DataKey::PayrollState(run_id), &PayrollRunState::Failed);
+        e.storage()
+            .persistent()
+            .remove(&DataKey::PendingRun(run_id));
+
+        SettlementRecoveryOutcome {
+            run_id,
+            phase: SettlementRecoveryPhase::Recovered,
+            recovered_at: e.ledger().timestamp(),
+        }
     }
 
     /// Hash the complete payroll request used by the idempotent entrypoint.
@@ -18446,7 +18507,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 260);
+        let nonce = test_nonce(&env, 250);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18462,7 +18523,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 261);
+        let nonce = test_nonce(&env, 251);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18482,7 +18543,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 262);
+        let nonce = test_nonce(&env, 252);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18501,7 +18562,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 263);
+        let nonce = test_nonce(&env, 253);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18526,7 +18587,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 264);
+        let nonce = test_nonce(&env, 254);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 

@@ -148,7 +148,7 @@ fn expiry_event_omits_delegate_and_reason() {
         panic!("expected tuple payload");
     };
     assert_eq!(items.len(), 2);
-    let delegate_val: xdr::ScVal = (&delegate).try_into().unwrap();
-    assert!(!items.iter().any(|v| *v == delegate_val));
+    let delegate_val: xdr::ScVal = (&delegate).into();
+    assert!(!items.contains(&delegate_val));
     assert!(!items.iter().any(|v| matches!(v, xdr::ScVal::String(_))));
 }

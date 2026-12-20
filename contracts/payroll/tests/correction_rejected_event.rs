@@ -72,7 +72,7 @@ fn rejected_event(env: &Env) -> Option<(u64, Symbol, Symbol)> {
                 .try_into_val(env)
                 .ok()
         })
-        .last()
+        .next_back()
 }
 
 #[test]

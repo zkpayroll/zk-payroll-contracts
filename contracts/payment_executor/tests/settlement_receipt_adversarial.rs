@@ -100,6 +100,7 @@ fn payment_inputs(env: &Env, seed: u8) -> (BytesN<64>, BytesN<128>, BytesN<64>, 
     )
 }
 
+#[allow(clippy::type_complexity)]
 fn one_employee_batch(
     env: &Env,
     employee: &Address,
