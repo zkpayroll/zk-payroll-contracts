@@ -1620,7 +1620,7 @@ fn delegated_grant_cannot_expand_past_issuance_expiry() {
 }
 
 #[test]
-fn test_delegation_policy_cannot_widen_a_delegates_scope() {
+fn test_delegation_scope_ceiling_is_immutable_after_issuance() {
     let (env, contract_id) = setup();
     let client = AuditModuleClient::new(&env, &contract_id);
 
@@ -1638,13 +1638,28 @@ fn test_delegation_policy_cannot_widen_a_delegates_scope() {
         &expiration,
     );
     client.delegate_view_key(&auditor, &delegate, &AuditScope::EmployeeList, &expiration);
-    // Raising the policy ceiling must not raise what the delegate can pass on.
-    client.approve_delegation(
-        &auditor,
-        &delegate,
-        &true,
-        &AuditScope::FullCompany,
-        &expiration,
+
+    let issued = client.get_view_key(&delegate);
+    for attempted_scope in [AuditScope::FullCompany, AuditScope::AggregateOnly] {
+        let result = client.try_approve_delegation(
+            &auditor,
+            &delegate,
+            &false,
+            &attempted_scope,
+            &expiration,
+        );
+        assert_eq!(
+            result.unwrap_err().unwrap(),
+            AuditError::GrantScopeImmutable
+        );
+    }
+
+    let unchanged = client.get_view_key(&delegate);
+    assert_eq!(unchanged.max_scope, AuditScope::EmployeeList);
+    assert_eq!(unchanged.allow_delegation, issued.allow_delegation);
+    assert_eq!(
+        unchanged.max_expiration_ledger,
+        issued.max_expiration_ledger
     );
 
     assert_eq!(
@@ -1665,4 +1680,99 @@ fn test_delegation_policy_cannot_widen_a_delegates_scope() {
         &expiration,
     );
     assert!(client.verify_access(&sub_delegate));
+}
+
+#[test]
+fn test_delegation_policy_may_restate_but_not_change_scope() {
+    let (env, contract_id) = setup();
+    let client = AuditModuleClient::new(&env, &contract_id);
+
+    let auditor = soroban_sdk::Address::generate(&env);
+    let expiration = env.ledger().sequence() + 1_000;
+    let admin = contract_id.clone();
+
+    client.generate_view_key(&auditor, &expiration);
+    client.set_delegation_policy(
+        &admin,
+        &auditor,
+        &true,
+        &AuditScope::FullCompany,
+        &expiration,
+    );
+
+    let issued = client.get_view_key(&auditor);
+    let result = client.try_set_delegation_policy(
+        &admin,
+        &auditor,
+        &false,
+        &AuditScope::EmployeeList,
+        &expiration,
+    );
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        AuditError::GrantScopeImmutable
+    );
+
+    let unchanged = client.get_view_key(&auditor);
+    assert_eq!(unchanged.max_scope, issued.max_scope);
+    assert_eq!(unchanged.allow_delegation, issued.allow_delegation);
+    assert_eq!(
+        unchanged.max_expiration_ledger,
+        issued.max_expiration_ledger
+    );
+
+    client.set_delegation_policy(
+        &admin,
+        &auditor,
+        &false,
+        &AuditScope::FullCompany,
+        &(expiration - 10),
+    );
+    let updated = client.get_view_key(&auditor);
+    assert_eq!(updated.max_scope, AuditScope::FullCompany);
+    assert!(!updated.allow_delegation);
+    assert_eq!(updated.max_expiration_ledger, expiration - 10);
+}
+
+#[test]
+fn test_delegated_access_cannot_exceed_parent_scope_with_stale_ceiling() {
+    let (env, contract_id) = setup();
+    let client = AuditModuleClient::new(&env, &contract_id);
+
+    let parent = soroban_sdk::Address::generate(&env);
+    let child = soroban_sdk::Address::generate(&env);
+    let expiration = env.ledger().sequence() + 1_000;
+
+    let parent_record = ViewKeyRecord {
+        key_bytes: BytesN::from_array(&env, &[0x11; 32]),
+        expiration_ledger: expiration,
+        granted_by: contract_id.clone(),
+        scope: AuditScope::EmployeeList,
+        allow_delegation: true,
+        max_scope: AuditScope::FullCompany,
+        max_expiration_ledger: expiration,
+        parent_auditor: None,
+    };
+    let child_record = ViewKeyRecord {
+        key_bytes: BytesN::from_array(&env, &[0x22; 32]),
+        expiration_ledger: expiration,
+        granted_by: parent.clone(),
+        scope: AuditScope::FullCompany,
+        allow_delegation: false,
+        max_scope: AuditScope::FullCompany,
+        max_expiration_ledger: expiration,
+        parent_auditor: Some(parent.clone()),
+    };
+
+    env.as_contract(&contract_id, || {
+        env.storage()
+            .persistent()
+            .set(&DataKey::AuditorKey(parent.clone()), &parent_record);
+        env.storage()
+            .persistent()
+            .set(&DataKey::AuditorKey(child.clone()), &child_record);
+    });
+
+    assert!(client.verify_access(&parent));
+    assert!(!client.verify_access(&child));
 }

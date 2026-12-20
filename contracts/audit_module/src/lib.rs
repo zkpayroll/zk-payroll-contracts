@@ -72,6 +72,8 @@ pub enum AuditError {
     GrantNotYetPrunable = 23,
     /// The requested expiration ledger is already in the past (#890).
     ExpirationInPast = 24,
+    /// The grant's delegation scope ceiling cannot be changed after issuance.
+    GrantScopeImmutable = 25,
 }
 
 impl AuditError {
@@ -105,6 +107,9 @@ impl AuditError {
             Self::GrantNotExpired => "The grant is still valid; no expiry action is needed.",
             Self::GrantNotYetPrunable => "The grant expired but its retention grace period has not elapsed.",
             Self::ExpirationInPast => "The expiration ledger is already in the past; choose a later ledger.",
+            Self::GrantScopeImmutable => {
+                "The grant scope is fixed; issue a new grant to change it."
+            }
         }
     }
 }
@@ -618,6 +623,11 @@ impl AuditModule {
         Ok(new_key_bytes)
     }
 
+    /// Update an active grant's delegation controls.
+    ///
+    /// `max_scope` is fixed when the grant is issued: callers must restate the
+    /// stored value, and any change returns `GrantScopeImmutable` (#1086).
+    /// `allow_delegation` and `max_expiration_ledger` may still be updated.
     pub fn set_delegation_policy(
         env: Env,
         admin: Address,
@@ -644,8 +654,14 @@ impl AuditModule {
         let parent = load_parent_record(&env, &record)?;
         require_active_grant(&env, &auditor, &record, parent.as_ref())?;
 
+        // The scope ceiling is part of the issued grant. It may be restated,
+        // but never widened or narrowed after issuance; issue a fresh grant
+        // when a different ceiling is required (#1086).
+        if max_scope != record.max_scope {
+            return Err(AuditError::GrantScopeImmutable);
+        }
+
         record.allow_delegation = allow_delegation;
-        record.max_scope = max_scope;
         record.max_expiration_ledger = max_expiration_ledger;
 
         env.storage()
@@ -788,7 +804,9 @@ impl AuditModule {
         {
             return Err(AuditError::DelegationExceedsParentExpiry);
         }
-        if !scope_within(parent.max_scope, record.scope) {
+        if !scope_within(parent.scope, record.scope)
+            || !scope_within(parent.max_scope, record.scope)
+        {
             return Err(AuditError::DelegationExceedsParentScope);
         }
 
@@ -1382,7 +1400,9 @@ fn check_grant_active(
         if now > parent.expiration_ledger {
             return Err(AuditError::DelegationRevoked);
         }
-        if !scope_within(parent.max_scope, record.scope) {
+        if !scope_within(parent.scope, record.scope)
+            || !scope_within(parent.max_scope, record.scope)
+        {
             return Err(AuditError::DelegationExceedsParentScope);
         }
         if record.expiration_ledger > parent.max_expiration_ledger

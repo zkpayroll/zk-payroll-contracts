@@ -29,6 +29,11 @@ Once a grant is expired, lifecycle mutations are rejected with `KeyExpired`:
 - `refresh_view_key` may not extend an expired grant.
 - `set_delegation_policy` and its alias `approve_delegation` may not change an
   expired grant's delegation settings.
+- `set_delegation_policy` and its alias `approve_delegation` may not change a
+  grant's `max_scope` after issuance (#1086). Restating the stored scope is
+  allowed; any different value returns `GrantScopeImmutable (25)` before
+  storage is written. `allow_delegation` and `max_expiration_ledger` remain
+  mutable while the grant is active.
 - `extend_delegated_access` may not revive an expired delegate or an expired
   parent.
 

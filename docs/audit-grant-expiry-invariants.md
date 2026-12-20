@@ -79,6 +79,12 @@ wrap around and make a live grant appear prunable.
     `delegate_view_key` reject `expiration_ledger < now` with
     `ExpirationInPast (24)`; `expiration_ledger == now` is accepted and valid
     for the current ledger only. Covered by `auditor_grant_exact_boundary`.
+14. **Issued scope ceilings are immutable (#1086).** `set_delegation_policy`
+    and `approve_delegation` may restate a grant's stored `max_scope`, but any
+    different value returns `GrantScopeImmutable (25)` without changing the
+    record. Delegated access is also bounded by the parent grant's own `scope`,
+    so a stale or previously widened ceiling cannot make an out-of-scope
+    delegate active again.
 
 ## Client guidance
 
