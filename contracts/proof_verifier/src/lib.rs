@@ -1,8 +1,6 @@
 #![no_std]
 #![allow(deprecated)]
 
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Bytes, BytesN, Env, Vec};
-
 //! # Proof Input Validation Invariants
 //!
 //! All proof verification in this module enforces the following invariants:
@@ -47,6 +45,8 @@ use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Bytes, By
 //! are stable integers and never include proof bytes, public inputs, employee
 //! identities, or salary amounts. The `verify*` entry points call the same
 //! validation path and return `false` on rejection.
+
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Bytes, BytesN, Env, Vec};
 
 /// Groth16 proof components (G1 A, G2 B, G1 C) for BN254.
 #[contracttype]
