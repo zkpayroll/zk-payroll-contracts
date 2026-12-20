@@ -13,7 +13,9 @@
 //! payroll cannot be executed early, late, or after expiry.
 
 use pause_manager::PauseManagerClient;
-use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, BytesN, Env, Symbol};
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype, Address, BytesN, Env, Symbol,
+};
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -1619,13 +1621,7 @@ mod settlement_replay_tests {
 
         let company_id = 77u64;
         let base = env.ledger().timestamp();
-        client.create_period(
-            &company_id,
-            &base,
-            &(base + 10),
-            &(base + 20),
-            &(base + 30),
-        );
+        client.create_period(&company_id, &base, &(base + 10), &(base + 20), &(base + 30));
         (env, id, company_id)
     }
 
@@ -1728,13 +1724,7 @@ mod settlement_replay_tests {
             (now + 40, now + 50, now + 60, now + 70)
         };
         // Non-overlapping window is still allowed after finalization.
-        client.create_period(
-            &company_id,
-            &open_at,
-            &execute_at,
-            &grace_until,
-            &close_at,
-        );
+        client.create_period(&company_id, &open_at, &execute_at, &grace_until, &close_at);
         assert_eq!(client.get_next_period_id(&company_id), 3);
     }
 }

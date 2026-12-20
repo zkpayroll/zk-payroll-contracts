@@ -56,16 +56,23 @@ fn setup(env: &Env) -> (PayrollClient<'_>, Address) {
 fn rejected_event(env: &Env) -> Option<(u64, Symbol, Symbol)> {
     let name = Symbol::new(env, "correction_rejected");
     // `.last()` keeps this correct whether events() holds one invocation or many.
-    env.events().all().events().iter().filter_map(|event| {
-        let ContractEventBody::V0(body) = &event.body;
-        let topics: Vec<Val> = Vec::try_from_val(env, &body.topics).ok()?;
-        let kind: Symbol = topics.get(1)?.try_into_val(env).ok()?;
-        if kind != name {
-            return None;
-        }
-        Val::try_from_val(env, &body.data).ok()?.try_into_val(env).ok()
-    })
-    .last()
+    env.events()
+        .all()
+        .events()
+        .iter()
+        .filter_map(|event| {
+            let ContractEventBody::V0(body) = &event.body;
+            let topics: Vec<Val> = Vec::try_from_val(env, &body.topics).ok()?;
+            let kind: Symbol = topics.get(1)?.try_into_val(env).ok()?;
+            if kind != name {
+                return None;
+            }
+            Val::try_from_val(env, &body.data)
+                .ok()?
+                .try_into_val(env)
+                .ok()
+        })
+        .last()
 }
 
 #[test]
@@ -96,7 +103,12 @@ fn limit_breach_emits_privacy_safe_rejection() {
     );
     // Preflight wrote nothing.
     assert_eq!(payroll.get_run_draft(&draft_id).total_amount, 1_100);
-    assert_eq!(payroll.get_correction_usage(&Symbol::new(&env, "nov")).correction_count, 1);
+    assert_eq!(
+        payroll
+            .get_correction_usage(&Symbol::new(&env, "nov"))
+            .correction_count,
+        1
+    );
 }
 
 #[test]

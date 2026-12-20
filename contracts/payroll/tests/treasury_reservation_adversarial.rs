@@ -12,8 +12,7 @@
 mod common;
 
 use payroll::{
-    check_reservation_with_buffer, checked_reservation, ReservationIssue,
-    TreasuryReservationError,
+    check_reservation_with_buffer, checked_reservation, ReservationIssue, TreasuryReservationError,
 };
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::Env;
@@ -169,7 +168,10 @@ fn preflight_reports_typed_errors_and_never_writes_state() {
     let env = Env::default();
     let (client, token, _employee) = common::setup(&env);
 
-    client.try_validate_treasury_reservation(&token, &1_000_000).unwrap().unwrap();
+    client
+        .try_validate_treasury_reservation(&token, &1_000_000)
+        .unwrap()
+        .unwrap();
 
     client.add_locked_funds(&token, &600_000);
     let locked_before = client.get_locked_funds(&token);
@@ -188,7 +190,10 @@ fn preflight_reports_typed_errors_and_never_writes_state() {
         available_before
     );
 
-    client.try_validate_treasury_reservation(&token, &400_000).unwrap().unwrap();
+    client
+        .try_validate_treasury_reservation(&token, &400_000)
+        .unwrap()
+        .unwrap();
 }
 
 #[test]
@@ -213,7 +218,10 @@ fn a_buffer_raised_after_a_reservation_blocks_the_same_amount() {
     let (client, token, _employee) = common::setup(&env);
     let admin = client.get_addresses().admin;
 
-    client.try_validate_treasury_reservation(&token, &1_000_000).unwrap().unwrap();
+    client
+        .try_validate_treasury_reservation(&token, &1_000_000)
+        .unwrap()
+        .unwrap();
 
     client.set_treasury_balance_buffer(&admin, &1);
     assert_eq!(
@@ -223,7 +231,10 @@ fn a_buffer_raised_after_a_reservation_blocks_the_same_amount() {
             .unwrap(),
         TreasuryReservationError::InsufficientUnreserved
     );
-    client.try_validate_treasury_reservation(&token, &999_999).unwrap().unwrap();
+    client
+        .try_validate_treasury_reservation(&token, &999_999)
+        .unwrap()
+        .unwrap();
 }
 
 #[test]

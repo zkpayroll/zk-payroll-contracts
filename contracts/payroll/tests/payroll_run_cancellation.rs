@@ -1,7 +1,6 @@
 //! Focused tests for payroll run cancellation (#1262).
 use payroll::payroll_run_cancellation::{
-    enforce_run_cancellation, validate_run_cancellation, RunCancellationError,
-    RunLifecycleState,
+    enforce_run_cancellation, validate_run_cancellation, RunCancellationError, RunLifecycleState,
 };
 
 #[test]

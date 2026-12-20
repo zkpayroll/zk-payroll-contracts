@@ -2,8 +2,8 @@
 use soroban_sdk::contracterror;
 
 pub const MIN_OFFSET_SECS: i32 = -43_200; // UTC-12:00
-pub const MAX_OFFSET_SECS: i32 = 50_400;  // UTC+14:00
-pub const OFFSET_STEP_SECS: i32 = 900;    // 15 minutes
+pub const MAX_OFFSET_SECS: i32 = 50_400; // UTC+14:00
+pub const OFFSET_STEP_SECS: i32 = 900; // 15 minutes
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

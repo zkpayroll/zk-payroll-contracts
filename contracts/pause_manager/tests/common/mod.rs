@@ -24,13 +24,7 @@ pub fn initialized() -> (Env, Address, Address) {
 }
 
 /// Restrict authorization to exactly one signer for one entrypoint call.
-pub fn mock_signer(
-    env: &Env,
-    contract: &Address,
-    signer: &Address,
-    fn_name: &str,
-    args: Vec<Val>,
-) {
+pub fn mock_signer(env: &Env, contract: &Address, signer: &Address, fn_name: &str, args: Vec<Val>) {
     env.mock_auths(&[soroban_sdk::testutils::MockAuth {
         address: signer,
         invoke: &soroban_sdk::testutils::MockAuthInvoke {

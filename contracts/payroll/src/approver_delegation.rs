@@ -338,22 +338,3 @@ pub fn validate_delegate_authority(
     }
     Ok(record)
 }
-
-/// Panicking form of [`validate_delegate_authority`] for entry points that
-/// act on delegated authority.
-///
-/// The panic message carries only the stable error code, never addresses,
-/// timestamps, or the delegation reason.
-pub fn require_delegate_authority(
-    e: &Env,
-    delegator: &Address,
-    delegate: &Address,
-) -> ApproverDelegationRecord {
-    match validate_delegate_authority(e, delegator, delegate) {
-        Ok(record) => record,
-        Err(err) => panic!(
-            "Delegate authority rejected (DelegationError::{})",
-            err.code()
-        ),
-    }
-}

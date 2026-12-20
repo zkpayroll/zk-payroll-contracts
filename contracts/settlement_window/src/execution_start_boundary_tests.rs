@@ -40,11 +40,17 @@ fn settlement_rejected_one_second_before_open_at() {
     env.ledger().set_timestamp(open_at - 1);
 
     assert_eq!(
-        client.try_check_execution_allowed(&1u64, &1u32).unwrap_err().unwrap(),
+        client
+            .try_check_execution_allowed(&1u64, &1u32)
+            .unwrap_err()
+            .unwrap(),
         SettlementError::PeriodNotYetOpen
     );
     assert_eq!(
-        client.try_start_execution(&1u64, &1u32).unwrap_err().unwrap(),
+        client
+            .try_start_execution(&1u64, &1u32)
+            .unwrap_err()
+            .unwrap(),
         SettlementError::ExecutionWindowNotOpen
     );
 }
@@ -57,7 +63,10 @@ fn settlement_rejected_one_second_before_execute_at_and_allowed_at_it() {
 
     env.ledger().set_timestamp(execute_at - 1);
     assert_eq!(
-        client.try_check_execution_allowed(&1u64, &1u32).unwrap_err().unwrap(),
+        client
+            .try_check_execution_allowed(&1u64, &1u32)
+            .unwrap_err()
+            .unwrap(),
         SettlementError::ExecutionWindowNotOpen
     );
 
@@ -73,7 +82,10 @@ fn start_execution_accepted_exactly_at_execute_at() {
 
     env.ledger().set_timestamp(execute_at - 1);
     assert_eq!(
-        client.try_start_execution(&1u64, &1u32).unwrap_err().unwrap(),
+        client
+            .try_start_execution(&1u64, &1u32)
+            .unwrap_err()
+            .unwrap(),
         SettlementError::ExecutionWindowNotOpen
     );
 

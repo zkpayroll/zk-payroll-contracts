@@ -8,8 +8,8 @@
 //! * Failure: error paths produce redacted messages.
 //! * Boundary: empty / optional sensitive fields remain redacted.
 
-use payroll::events::{PayrollEvent, PayrollEventKind};
 use payroll::error::PayrollError;
+use payroll::events::{PayrollEvent, PayrollEventKind};
 
 /// A representative salary amount that must never appear in serialized output.
 const SENSITIVE_SALARY: u64 = 987_654_321;

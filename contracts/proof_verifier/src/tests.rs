@@ -835,10 +835,7 @@ fn invariant_input_count_mismatch_returns_false() {
 
     let proof = mock_snarkjs_proof(&env);
     // VK expects 2 inputs, provide 1
-    let wrong_count = Vec::from_array(
-        &env,
-        [BytesN::from_array(&env, &[1u8; 32])],
-    );
+    let wrong_count = Vec::from_array(&env, [BytesN::from_array(&env, &[1u8; 32])]);
 
     assert!(
         !client.verify_payment_proof(&proof, &wrong_count),
@@ -1098,7 +1095,10 @@ fn invariant_error_messages_do_not_leak_proof_bytes() {
 
     // Verification fails, but we verify the error doesn't leak the proof material
     let result = client.verify_with_reference(&ref_id, &other_proof, &expected_inputs);
-    assert!(!result, "ProofMismatch error must not expose proof bytes or digest");
+    assert!(
+        !result,
+        "ProofMismatch error must not expose proof bytes or digest"
+    );
     // Note: In Soroban contracts, error messages are limited; the key invariant is that
     // verify() returns false rather than panicking with diagnostic info
 }

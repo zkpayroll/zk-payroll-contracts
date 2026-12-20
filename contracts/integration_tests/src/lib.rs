@@ -835,8 +835,12 @@ mod e2e {
             if topics.len() < 2 {
                 continue;
             }
-            let Ok(head) = Symbol::try_from_val(env, &topics.get(0).unwrap()) else { continue };
-            let Ok(kind) = Symbol::try_from_val(env, &topics.get(1).unwrap()) else { continue };
+            let Ok(head) = Symbol::try_from_val(env, &topics.get(0).unwrap()) else {
+                continue;
+            };
+            let Ok(kind) = Symbol::try_from_val(env, &topics.get(1).unwrap()) else {
+                continue;
+            };
             if head != Symbol::new(env, "payroll") {
                 continue;
             }
@@ -861,7 +865,8 @@ mod e2e {
         let commitment = ctx
             .commitment_client
             .compute_commitment(&5000u64, &BytesN::from_array(&ctx.env, &blinding_bytes));
-        ctx.commitment_client.store_commitment(employee, &commitment);
+        ctx.commitment_client
+            .store_commitment(employee, &commitment);
         ctx.registry_client
             .add_employee(&ctx.company_id, employee, &commitment);
     }
@@ -893,22 +898,40 @@ mod e2e {
 
         let (p, a, e) = batch(env, &[&ctx.alice, &bob]);
         let run_1 = ctx.payroll_client.batch_process_payroll(
-            &p, &a, &e, &10_000i128, &test_nonce(env, 40), &None, &ctx.source,
+            &p,
+            &a,
+            &e,
+            &10_000i128,
+            &test_nonce(env, 40),
+            &None,
+            &ctx.source,
         );
         let (payments_1, settled_1) = last_run_settlement(env).expect("run 1 settled");
 
         let (p, a, e) = batch(env, &[&carol]);
         let run_2 = ctx.payroll_client.batch_process_payroll(
-            &p, &a, &e, &5_000i128, &test_nonce(env, 41), &None, &ctx.source,
+            &p,
+            &a,
+            &e,
+            &5_000i128,
+            &test_nonce(env, 41),
+            &None,
+            &ctx.source,
         );
         let (payments_2, settled_2) = last_run_settlement(env).expect("run 2 settled");
 
         // Boundary: both batches finished without the ledger moving.
         assert_eq!((env.ledger().sequence(), env.ledger().timestamp()), ledger);
-        assert!(run_2 > run_1, "run ids must strictly increase within a ledger");
+        assert!(
+            run_2 > run_1,
+            "run ids must strictly increase within a ledger"
+        );
         assert_eq!(settled_1, (run_1, 10_000i128));
         assert_eq!(settled_2, (run_2, 5_000i128));
-        assert_eq!(payments_1, std::vec![(ctx.alice.clone(), 5_000i128), (bob.clone(), 5_000i128)]);
+        assert_eq!(
+            payments_1,
+            std::vec![(ctx.alice.clone(), 5_000i128), (bob.clone(), 5_000i128)]
+        );
         assert_eq!(payments_2, std::vec![(carol.clone(), 5_000i128)]);
     }
 
@@ -925,15 +948,33 @@ mod e2e {
 
         let (p, a, e) = batch(env, &[&ctx.alice]);
         let run_1 = ctx.payroll_client.batch_process_payroll(
-            &p, &a, &e, &5_000i128, &test_nonce(env, 42), &None, &ctx.source,
+            &p,
+            &a,
+            &e,
+            &5_000i128,
+            &test_nonce(env, 42),
+            &None,
+            &ctx.source,
         );
 
         let settled_before = last_run_settlement(env).expect("run 1 settled");
-        assert_eq!(settled_before, (std::vec![(ctx.alice.clone(), 5_000i128)], (run_1, 5_000i128)));
+        assert_eq!(
+            settled_before,
+            (
+                std::vec![(ctx.alice.clone(), 5_000i128)],
+                (run_1, 5_000i128)
+            )
+        );
 
         let (p, a, e) = batch(env, &[&bob]);
         let replay = ctx.payroll_client.try_batch_process_payroll(
-            &p, &a, &e, &5_000i128, &test_nonce(env, 42), &None, &ctx.source,
+            &p,
+            &a,
+            &e,
+            &5_000i128,
+            &test_nonce(env, 42),
+            &None,
+            &ctx.source,
         );
         assert!(replay.is_err(), "replayed nonce must be rejected");
         assert_eq!(ctx.token_client.balance(&bob), 0);

@@ -36,7 +36,10 @@ mod unsupported_proof_format_tests {
         for other in others {
             assert_ne!(unsupported, other);
         }
-        assert_ne!(ProofError::UnsupportedProofFormat, ProofError::InvalidProofFormat);
+        assert_ne!(
+            ProofError::UnsupportedProofFormat,
+            ProofError::InvalidProofFormat
+        );
     }
 
     /// Boundary: it sits inside the reserved 100-199 proof range and does not
@@ -57,6 +60,9 @@ mod unsupported_proof_format_tests {
         let a = ProofError::UnsupportedProofFormat;
         let b = a;
         assert_eq!(a, b);
-        assert_eq!(core::mem::size_of::<ProofError>(), core::mem::size_of::<u32>());
+        assert_eq!(
+            core::mem::size_of::<ProofError>(),
+            core::mem::size_of::<u32>()
+        );
     }
 }

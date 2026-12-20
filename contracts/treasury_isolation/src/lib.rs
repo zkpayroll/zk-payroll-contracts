@@ -870,7 +870,12 @@ mod tests {
         let (env, contract_id, _) = setup();
         let client = TreasuryIsolationContractClient::new(&env, &contract_id);
         let asset = Address::generate(&env);
-        client.register_asset(&10u64, &asset, &Address::generate(&env), &symbol_short!("USDC"));
+        client.register_asset(
+            &10u64,
+            &asset,
+            &Address::generate(&env),
+            &symbol_short!("USDC"),
+        );
         client.credit(&10u64, &asset, &1_000i128);
 
         let bal = client.reserve(&10u64, &asset, &1_000i128);
@@ -899,7 +904,12 @@ mod tests {
         let (env, contract_id, _) = setup();
         let client = TreasuryIsolationContractClient::new(&env, &contract_id);
         let asset = Address::generate(&env);
-        client.register_asset(&12u64, &asset, &Address::generate(&env), &symbol_short!("USDC"));
+        client.register_asset(
+            &12u64,
+            &asset,
+            &Address::generate(&env),
+            &symbol_short!("USDC"),
+        );
         client.credit(&12u64, &asset, &1_000i128);
 
         // Boundary: the asset exists, but not for company 13.

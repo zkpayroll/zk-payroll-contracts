@@ -80,9 +80,7 @@ impl EmployerRoleError {
     /// The message never contains salary, employee, or commitment data.
     pub fn message(self) -> &'static str {
         match self {
-            Self::CompanyNotFound => {
-                "Company not found. Check the company ID and try again."
-            }
+            Self::CompanyNotFound => "Company not found. Check the company ID and try again.",
             Self::UnauthorizedEmployer => {
                 "Only the registered employer may perform this action. \
                  Check that the signing address matches the company's employer record."
@@ -303,11 +301,7 @@ pub fn accept_employer_role_transfer(env: &Env, company_id: u64, incoming: &Addr
 /// * [`EmployerRoleError::EmployerRevoked`] — role is revoked.
 /// * [`EmployerRoleError::UnauthorizedEmployer`] — caller ≠ current employer.
 /// * [`EmployerRoleError::NoPendingTransfer`] — nothing to cancel.
-pub fn cancel_employer_role_transfer(
-    env: &Env,
-    company_id: u64,
-    current_employer: &Address,
-) {
+pub fn cancel_employer_role_transfer(env: &Env, company_id: u64, current_employer: &Address) {
     let record = get_employer_role(env, company_id);
     if record.revoked {
         panic_with_error!(env, EmployerRoleError::EmployerRevoked);
@@ -398,14 +392,12 @@ fn emit_role_registered(env: &Env, company_id: u64, employer: &Address) {
     );
 }
 
-fn emit_transfer_proposed(
-    env: &Env,
-    company_id: u64,
-    current: &Address,
-    incoming: &Address,
-) {
+fn emit_transfer_proposed(env: &Env, company_id: u64, current: &Address, incoming: &Address) {
     env.events().publish(
-        (Symbol::new(env, "employer_role_transfer_proposed"), company_id),
+        (
+            Symbol::new(env, "employer_role_transfer_proposed"),
+            company_id,
+        ),
         (current.clone(), incoming.clone(), env.ledger().timestamp()),
     );
 }
@@ -417,7 +409,10 @@ fn emit_transfer_accepted(
     new_employer: &Address,
 ) {
     env.events().publish(
-        (Symbol::new(env, "employer_role_transfer_accepted"), company_id),
+        (
+            Symbol::new(env, "employer_role_transfer_accepted"),
+            company_id,
+        ),
         (
             old_employer.clone(),
             new_employer.clone(),
@@ -428,7 +423,10 @@ fn emit_transfer_accepted(
 
 fn emit_transfer_cancelled(env: &Env, company_id: u64, employer: &Address) {
     env.events().publish(
-        (Symbol::new(env, "employer_role_transfer_cancelled"), company_id),
+        (
+            Symbol::new(env, "employer_role_transfer_cancelled"),
+            company_id,
+        ),
         (employer.clone(), env.ledger().timestamp()),
     );
 }

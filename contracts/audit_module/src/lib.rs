@@ -2,8 +2,8 @@
 
 use pause_manager::PauseManagerClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, xdr::ToXdr, Address, Bytes, BytesN, Env,
-    Symbol, Vec,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, xdr::ToXdr, Address,
+    Bytes, BytesN, Env, Symbol, Vec,
 };
 
 pub mod challenge;
@@ -85,26 +85,42 @@ impl AuditError {
             Self::WrongAuditor => "The caller does not match the auditor on this grant.",
             Self::KeyExpired => "The auditor grant has expired; request a fresh grant.",
             Self::NotKeyGranter => "Only the admin that granted this key may change it.",
-            Self::InsufficientScope => "The grant scope does not cover this query; narrow it or request broader scope.",
+            Self::InsufficientScope => {
+                "The grant scope does not cover this query; narrow it or request broader scope."
+            }
             Self::CommitmentMismatch => "The disclosed values do not match the stored commitment.",
             Self::InvalidViewKey => "The supplied view key does not belong to this auditor.",
             Self::ExpirationNotExtended => "The new expiration must be later than the current one.",
             Self::DelegationNotAllowed => "Delegation is disabled for this grant.",
-            Self::DelegationExceedsParentScope => "The delegated scope exceeds the parent grant scope.",
-            Self::DelegationExceedsParentExpiry => "The delegated expiry exceeds the parent grant expiry.",
+            Self::DelegationExceedsParentScope => {
+                "The delegated scope exceeds the parent grant scope."
+            }
+            Self::DelegationExceedsParentExpiry => {
+                "The delegated expiry exceeds the parent grant expiry."
+            }
             Self::DelegationRevoked => "The parent grant is gone or revoked; request a new grant.",
             Self::InvalidProofReference => "The proof reference is empty or invalid.",
             Self::ChallengeNotFound => "The challenge ID does not exist.",
             Self::ChallengeExpired => "The challenge deadline has passed; open a new challenge.",
             Self::ChallengeAlreadyResolved => "This challenge already has a response.",
             Self::InvalidChallenge => "The challenge is malformed or out of scope.",
-            Self::IntegrityMarkerMissing => "The export has no integrity marker; re-export and verify it.",
-            Self::InvalidEventSequence => "The audit event sequence does not follow the canonical lifecycle.",
+            Self::IntegrityMarkerMissing => {
+                "The export has no integrity marker; re-export and verify it."
+            }
+            Self::InvalidEventSequence => {
+                "The audit event sequence does not follow the canonical lifecycle."
+            }
             Self::ConflictingGrant => "This delegate already holds a conflicting grant.",
-            Self::GrantExpansionNotAllowed => "A delegated grant cannot be expanded; issue a new grant.",
+            Self::GrantExpansionNotAllowed => {
+                "A delegated grant cannot be expanded; issue a new grant."
+            }
             Self::GrantNotExpired => "The grant is still valid; no expiry action is needed.",
-            Self::GrantNotYetPrunable => "The grant expired but its retention grace period has not elapsed.",
-            Self::ExpirationInPast => "The expiration ledger is already in the past; choose a later ledger.",
+            Self::GrantNotYetPrunable => {
+                "The grant expired but its retention grace period has not elapsed."
+            }
+            Self::ExpirationInPast => {
+                "The expiration ledger is already in the past; choose a later ledger."
+            }
         }
     }
 }
@@ -1001,9 +1017,7 @@ impl AuditModule {
             if let Some(stored) = env
                 .storage()
                 .persistent()
-                .get::<DataKey, AuditLogEntry>(
-                    &DataKey::AuditLog(record.company_id.clone(), index),
-                )
+                .get::<DataKey, AuditLogEntry>(&DataKey::AuditLog(record.company_id.clone(), index))
             {
                 if stored == record {
                     return true;

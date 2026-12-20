@@ -2,9 +2,7 @@
 #![allow(deprecated)]
 
 #[allow(unused_imports)]
-use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, Address, Env, Symbol, Vec,
-};
+use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Address, Env, Symbol, Vec};
 
 /// Stable, privacy-safe errors for administrative pause actions (issue #996).
 ///
@@ -371,10 +369,8 @@ impl PauseManager {
             .persistent()
             .get(&DataKey::Operator)
             .ok_or(PauseError::NotInitialized)?;
-        let pending: Option<PendingOperatorRotation> = e
-            .storage()
-            .persistent()
-            .get(&DataKey::PendingOperator);
+        let pending: Option<PendingOperatorRotation> =
+            e.storage().persistent().get(&DataKey::PendingOperator);
 
         match action {
             PauseAction::Initialize => Err(PauseError::AlreadyInitialized),

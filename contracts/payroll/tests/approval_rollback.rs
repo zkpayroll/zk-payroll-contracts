@@ -300,7 +300,13 @@ fn test_checked_amend_success_invalidates_prior_approvals() {
     let meta = BytesN::from_array(&ctx.env, &[0x22; 32]);
 
     let approval = ctx.payroll().init_draft_approval(
-        &ctx.admin, &draft_id, &10_000i128, &2u32, &root, &meta, &2u32,
+        &ctx.admin,
+        &draft_id,
+        &10_000i128,
+        &2u32,
+        &root,
+        &meta,
+        &2u32,
     );
     let signer = Address::generate(&ctx.env);
     ctx.payroll()
@@ -320,7 +326,10 @@ fn test_checked_amend_success_invalidates_prior_approvals() {
     .unwrap()
     .unwrap();
 
-    assert_ne!(updated.protected_content_hash, approval.protected_content_hash);
+    assert_ne!(
+        updated.protected_content_hash,
+        approval.protected_content_hash
+    );
     assert_eq!(updated.current_approvals, 0);
     assert_eq!(updated.current_stage, 0);
     assert!(!updated.is_locked);
@@ -335,7 +344,13 @@ fn test_checked_amend_rejects_without_state_change() {
     let meta = BytesN::from_array(&ctx.env, &[0x22; 32]);
 
     let approval = ctx.payroll().init_draft_approval(
-        &ctx.admin, &draft_id, &10_000i128, &2u32, &root, &meta, &2u32,
+        &ctx.admin,
+        &draft_id,
+        &10_000i128,
+        &2u32,
+        &root,
+        &meta,
+        &2u32,
     );
     let before = ctx.payroll().get_draft_approval_state(&draft_id).unwrap();
 
@@ -349,10 +364,8 @@ fn test_checked_amend_rejects_without_state_change() {
     assert_eq!(err, Ok(ApprovalInvalidationError::Unauthorized));
 
     // Unchanged revision is reported explicitly as a no-op.
-    let err = checked_amend(
-        &ctx, &ctx.admin, draft_id, 10_000i128, 2u32, &root, &meta,
-    )
-    .unwrap_err();
+    let err =
+        checked_amend(&ctx, &ctx.admin, draft_id, 10_000i128, 2u32, &root, &meta).unwrap_err();
     assert_eq!(err, Ok(ApprovalInvalidationError::NoRevisionChange));
 
     // No approval tracker for this draft.
@@ -363,7 +376,10 @@ fn test_checked_amend_rejects_without_state_change() {
     assert_eq!(before.protected_content_hash, after.protected_content_hash);
     assert_eq!(before.current_approvals, after.current_approvals);
     assert_eq!(before.signers.len(), after.signers.len());
-    assert_eq!(approval.protected_content_hash, after.protected_content_hash);
+    assert_eq!(
+        approval.protected_content_hash,
+        after.protected_content_hash
+    );
 }
 
 // ── Safe run-identifier errors (#991) ────────────────────────────────────────

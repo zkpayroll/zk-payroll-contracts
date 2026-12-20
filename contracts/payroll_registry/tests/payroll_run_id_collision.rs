@@ -4,7 +4,12 @@ use payroll_registry::{PayrollRegistry, PayrollRegistryClient};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{Address, BytesN, Env};
 
-fn setup() -> (Env, PayrollRegistryClient<'static>, (u64, Address), (u64, Address)) {
+fn setup() -> (
+    Env,
+    PayrollRegistryClient<'static>,
+    (u64, Address),
+    (u64, Address),
+) {
     let env = Env::default();
     env.mock_all_auths();
     let client = PayrollRegistryClient::new(&env, &env.register(PayrollRegistry, ()));
@@ -52,7 +57,9 @@ fn run_id_owned_by_another_employer_is_rejected() {
 fn collision_leaves_the_original_owner_intact() {
     let (env, client, (a, admin_a), (b, admin_b)) = setup();
     client.claim_payroll_run_id(&a, &admin_a, &run_ref(&env, 7));
-    assert!(client.try_claim_payroll_run_id(&b, &admin_b, &run_ref(&env, 7)).is_err());
+    assert!(client
+        .try_claim_payroll_run_id(&b, &admin_b, &run_ref(&env, 7))
+        .is_err());
     assert_eq!(client.get_payroll_run_owner(&run_ref(&env, 7)), Some(a));
 }
 

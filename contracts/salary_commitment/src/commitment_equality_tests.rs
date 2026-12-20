@@ -67,12 +67,7 @@ fn fresh_blinding_lets_a_second_employee_enroll_at_the_same_salary() {
     assert_ne!(c_alice, c_bob);
 
     client.store_commitment(&alice, &c_alice);
-    assert!(client.try_store_commitment(&bob, &c_bob).is_err());
-    assert!(!client.has_commitment(&bob));
-    assert_eq!(client.get_commitment(&alice).commitment, c_alice);
-    assert!(client.is_commitment_active(&alice));
-}
-
+    client.store_commitment(&bob, &c_bob);
     assert!(client.is_commitment_active(&alice));
     assert!(client.is_commitment_active(&bob));
 }

@@ -84,8 +84,14 @@ fn compatible_check_emits_evt_ver_ok_event() {
     let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
     // Payload is (requested_version, contract_version, timestamp)
     assert_eq!(data_vec.len(), 3);
-    assert_eq!(u32::try_from_val(&env, &data_vec.get(0).unwrap()).unwrap(), 2);
-    assert_eq!(u32::try_from_val(&env, &data_vec.get(1).unwrap()).unwrap(), 3);
+    assert_eq!(
+        u32::try_from_val(&env, &data_vec.get(0).unwrap()).unwrap(),
+        2
+    );
+    assert_eq!(
+        u32::try_from_val(&env, &data_vec.get(1).unwrap()).unwrap(),
+        3
+    );
     assert_eq!(
         u64::try_from_val(&env, &data_vec.get(2).unwrap()).unwrap(),
         1_700_000_123
@@ -109,8 +115,14 @@ fn incompatible_check_emits_evt_ver_rej_event() {
     let data_vec: Vec<Val> = Vec::try_from_val(&env, &data).unwrap();
     // Payload is (requested_version, contract_version, error_code, timestamp)
     assert_eq!(data_vec.len(), 4);
-    assert_eq!(u32::try_from_val(&env, &data_vec.get(0).unwrap()).unwrap(), 3);
-    assert_eq!(u32::try_from_val(&env, &data_vec.get(1).unwrap()).unwrap(), 2);
+    assert_eq!(
+        u32::try_from_val(&env, &data_vec.get(0).unwrap()).unwrap(),
+        3
+    );
+    assert_eq!(
+        u32::try_from_val(&env, &data_vec.get(1).unwrap()).unwrap(),
+        2
+    );
     assert_eq!(
         u32::try_from_val(&env, &data_vec.get(2).unwrap()).unwrap(),
         EventVersionCompatibilityError::UnsupportedVersion as u32

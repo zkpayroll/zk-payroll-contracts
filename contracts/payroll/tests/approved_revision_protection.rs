@@ -13,7 +13,7 @@
 //! | `test_non_admin_cannot_init_or_amend` | Only the admin may initialise or revise a tracker |
 
 use ::token::Token;
-use payroll::{ApprovalInvalidationReason, ApprovalInvalidationError, Payroll, PayrollClient};
+use payroll::{ApprovalInvalidationError, ApprovalInvalidationReason, Payroll, PayrollClient};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{Address, BytesN, Env};
 
@@ -190,9 +190,12 @@ fn test_revision_change_invalidates_old_approval_hash() {
     assert_eq!(revision_two.parent_hash, Some(old_hash.clone()));
     assert_eq!(
         revision_two.invalidation_reason,
-        Some(ApprovalInvalidationReason::ProtectedContentChanged)
+        Some(ApprovalInvalidationReason::ProtectedContentChanged as u32)
     );
-    assert_eq!(revision_two.content_hash, rolled_back.protected_content_hash);
+    assert_eq!(
+        revision_two.content_hash,
+        rolled_back.protected_content_hash
+    );
 
     // An approval bound to the old revision cannot be replayed.
     let signer2 = Address::generate(&ctx.env);
@@ -239,7 +242,10 @@ fn test_amendment_rejects_stale_parent_revision_without_mutation() {
             &digest(&ctx, 0x34),
         )
         .unwrap();
-    assert_ne!(amended.protected_content_hash, initial.protected_content_hash);
+    assert_ne!(
+        amended.protected_content_hash,
+        initial.protected_content_hash
+    );
 
     let stale = ctx.payroll().try_amend_draft_from_revision(
         &ctx.admin,

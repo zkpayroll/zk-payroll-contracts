@@ -36,9 +36,9 @@ pub fn validate_run_cancellation(
         return Err(RunCancellationError::Unauthorized);
     }
     match state {
-        RunLifecycleState::Draft
-        | RunLifecycleState::Scheduled
-        | RunLifecycleState::Pending => Ok(()),
+        RunLifecycleState::Draft | RunLifecycleState::Scheduled | RunLifecycleState::Pending => {
+            Ok(())
+        }
         RunLifecycleState::Cancelled => Err(RunCancellationError::AlreadyCancelled),
         RunLifecycleState::Settling => Err(RunCancellationError::RunInFlight),
         RunLifecycleState::Completed => Err(RunCancellationError::RunCompleted),

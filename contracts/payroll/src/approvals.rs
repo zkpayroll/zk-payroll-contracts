@@ -28,9 +28,7 @@
 
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
-use crate::{
-    DataKey, ReviewDecision, RunReview, DEFAULT_APPROVAL_EXPIRY_SECONDS,
-};
+use crate::{DataKey, ReviewDecision, RunReview, DEFAULT_APPROVAL_EXPIRY_SECONDS};
 
 /// Largest configurable approval threshold. Bounds the per-run approval list
 /// and therefore the cost of counting approvals at finalization.
@@ -93,11 +91,7 @@ pub(crate) fn current_draft_revision(e: &Env, run_id: u64) -> u32 {
 /// Reject an approval whose referenced draft revision is not the run's current
 /// draft revision. The message is sanitized: it exposes only the run and
 /// revision numbers, never salary, employee, or proof data.
-pub(crate) fn require_current_draft_revision(
-    e: &Env,
-    run_id: u64,
-    referenced_revision: u32,
-) {
+pub(crate) fn require_current_draft_revision(e: &Env, run_id: u64, referenced_revision: u32) {
     let current = current_draft_revision(e, run_id);
     if referenced_revision != current {
         panic!(
@@ -141,12 +135,7 @@ fn live_approvals(e: &Env, run_id: u64) -> Vec<RunApproval> {
 /// Record `reviewer`'s approval of `run_id` against `draft_revision`. The
 /// caller must already have verified that `reviewer` is authorized and has
 /// signed. Rejects approvals that reference a superseded draft revision.
-pub(crate) fn record_approval(
-    e: &Env,
-    run_id: u64,
-    reviewer: &Address,
-    draft_revision: u32,
-) {
+pub(crate) fn record_approval(e: &Env, run_id: u64, reviewer: &Address, draft_revision: u32) {
     require_current_draft_revision(e, run_id, draft_revision);
     let mut approvals = live_approvals(e, run_id);
     if approvals

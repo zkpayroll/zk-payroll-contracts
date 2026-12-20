@@ -153,5 +153,8 @@ fn test_rotation_does_not_touch_the_treasury_or_other_companies() {
 
     assert_eq!(client.get_company(&company_id).treasury, treasury);
     assert_eq!(client.get_company(&other_id).admin, other_admin);
-    assert_eq!(client.get_payroll_run_owner(&run_ref(&env, 9)), Some(other_id));
+    assert_eq!(
+        client.get_payroll_run_owner(&run_ref(&env, 9)),
+        Some(other_id)
+    );
 }
