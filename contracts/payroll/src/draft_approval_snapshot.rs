@@ -181,6 +181,7 @@ pub fn current_draft_revision(e: &Env, draft_id: u64) -> Option<u32> {
 /// Rejects an approval that references a draft revision other than the
 /// draft's current revision, so a superseded draft can never collect fresh
 /// approvals. The error carries no draft content, only the revision numbers.
+#[allow(dead_code)]
 pub(crate) fn require_current_draft_revision(
     e: &Env,
     draft_id: u64,

@@ -128,9 +128,9 @@ pub fn redact_sensitive_error_context(e: &Env, fields: Vec<ErrorContext>) -> Err
     let limit = fields.len().min(MAX_ERROR_CONTEXT_FIELDS);
     for i in 0..limit {
         let field = fields.get(i).unwrap();
-        if is_sensitive_context_key(e, &field.key) {
-            redacted_count += 1;
-        } else if field.value.len() > MAX_ERROR_CONTEXT_VALUE_BYTES {
+        if is_sensitive_context_key(e, &field.key)
+            || field.value.len() > MAX_ERROR_CONTEXT_VALUE_BYTES
+        {
             redacted_count += 1;
         } else {
             safe.push_back(field);

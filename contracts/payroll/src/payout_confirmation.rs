@@ -101,10 +101,7 @@ pub fn validate_transaction_hash_format(
 
     let mut encoded = [0u8; TRANSACTION_HASH_HEX_LEN as usize];
     transaction_hash.copy_into_slice(&mut encoded);
-    if encoded
-        .iter()
-        .any(|byte| !matches!(*byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
-    {
+    if encoded.iter().any(|byte| !byte.is_ascii_hexdigit()) {
         return Err(PayoutConfirmationError::InvalidTransactionHash);
     }
 

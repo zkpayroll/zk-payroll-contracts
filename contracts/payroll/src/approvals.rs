@@ -222,6 +222,7 @@ pub(crate) fn require_threshold_met(e: &Env, run_id: u64) {
 
 /// Snapshot the current draft revision for `run_id` so approvals recorded
 /// against it can be validated. Called when a draft is prepared or superseded.
+#[allow(dead_code)]
 pub(crate) fn snapshot_draft_revision(e: &Env, run_id: u64, revision: u32) {
     e.storage()
         .persistent()

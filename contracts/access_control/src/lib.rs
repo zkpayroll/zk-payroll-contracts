@@ -26,7 +26,7 @@
 //! private payroll data.  Failure messages name only the failing caller or
 //! the role kind involved.
 
-use soroban_sdk::{contracterror, contracttype, Address, Env, Symbol};
+use soroban_sdk::{contracterror, contracttype, panic_with_error, Address, Env, Symbol};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Error types  (#951)
