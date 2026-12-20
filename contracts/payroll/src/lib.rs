@@ -11597,6 +11597,22 @@ impl Payroll {
     // Issue #333: Compliance Hold Functionality
     // ????????????????????????????????????????????????????????????????????????????
 
+    /// Only the stored admin may place or release a compliance hold.
+    fn require_compliance_admin(e: &Env, admin: &Address) {
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .expect("Not initialized");
+        if *admin != addrs.admin {
+            panic!(
+                "Unauthorized: only the admin may manage compliance holds (error code {})",
+                AuthError::UnauthorizedAdmin as u32
+            );
+        }
+        admin.require_auth();
+    }
+
     /// Place a compliance hold on a batch, employee group, or employer to block
     /// affected payroll execution while audit issues are resolved (#333).
     ///
@@ -11614,7 +11630,7 @@ impl Payroll {
         target: Address,
         reason_code: Symbol,
     ) -> u64 {
-        admin.require_auth();
+        Self::require_compliance_admin(&e, &admin);
 
         let hold_counter_key = DataKey::ComplianceHoldCounter;
         let hold_id: u64 = e
@@ -11668,7 +11684,7 @@ impl Payroll {
     /// - If hold_id does not exist
     /// - If hold is not active
     pub fn release_compliance_hold(e: Env, admin: Address, hold_id: u64) {
-        admin.require_auth();
+        Self::require_compliance_admin(&e, &admin);
 
         let key = DataKey::ComplianceHold(hold_id);
         let mut hold: ComplianceHold = e.storage().persistent().get(&key).expect("Hold not found");
