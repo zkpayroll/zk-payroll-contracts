@@ -73,6 +73,9 @@ pub enum ScheduleTransitionError {
     WindowMissed = 6,
     /// The caller is not authorized to perform this transition.
     UnauthorizedTransition = 7,
+    /// The proposed period overlaps a schedule that is already pending
+    /// execution for the same company.
+    OverlappingSchedule = 8,
 }
 
 impl ScheduleTransitionError {
@@ -118,6 +121,45 @@ pub struct SchedulePeriod {
 pub enum ScheduleKey {
     /// Schedule period record keyed by its opaque ID.
     RecurringSchedule(BytesN<32>),
+    /// The list of schedule IDs ever created for a company, used to detect
+    /// overlapping periods at creation time (#1078).
+    CompanyScheduleIds(BytesN<32>),
+}
+
+/// Maximum number of schedule IDs tracked per company for the overlap check.
+///
+/// Older, terminal (`Finalized`, `Missed`, `Cancelled`) schedules never
+/// block a new period, but they stay in the index so the full history is
+/// still available via [`company_schedule_ids`]. This cap bounds the work
+/// `create_schedule` does per call; a company that creates recurring
+/// payroll schedules at a realistic cadence (at most a handful a year) will
+/// never come close to it.
+pub const MAX_TRACKED_SCHEDULES_PER_COMPANY: u32 = 500;
+
+/// States that still occupy a company's schedule slot and must be checked
+/// for overlap against a newly proposed period. A schedule that has reached
+/// `Finalized`, `Missed`, or `Cancelled` is resolved and can never collide
+/// with a new period.
+fn blocks_new_schedule(state: &ScheduleState) -> bool {
+    matches!(
+        state,
+        ScheduleState::Draft | ScheduleState::Locked | ScheduleState::Executable
+    )
+}
+
+/// True iff the inclusive periods `[a_start, a_end]` and `[b_start, b_end]`
+/// overlap.
+fn periods_overlap(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
+    a_start <= b_end && b_start <= a_end
+}
+
+/// Return the IDs of every schedule ever created for `company_id`, oldest
+/// first.
+pub fn company_schedule_ids(e: &Env, company_id: &BytesN<32>) -> soroban_sdk::Vec<BytesN<32>> {
+    e.storage()
+        .persistent()
+        .get(&ScheduleKey::CompanyScheduleIds(company_id.clone()))
+        .unwrap_or_else(|| soroban_sdk::Vec::new(e))
 }
 
 // ── Pure transition guard ─────────────────────────────────────────────────────
@@ -178,6 +220,30 @@ pub fn create_schedule(
         "Invalid execution window: execution_window_close must be <= period_end"
     );
 
+    // Reject a period that overlaps a schedule still pending execution for
+    // this company (#1078). Finalized, missed, and cancelled schedules are
+    // resolved and never block a new period.
+    let existing_ids = company_schedule_ids(e, &company_id);
+    for existing_id in existing_ids.iter() {
+        if let Some(existing) = get_schedule(e, &existing_id) {
+            if blocks_new_schedule(&existing.state)
+                && periods_overlap(
+                    period_start,
+                    period_end,
+                    existing.period_start,
+                    existing.period_end,
+                )
+            {
+                panic!(
+                    "Overlapping schedule: the proposed period overlaps a schedule already \
+                     pending execution for this company \
+                     (ScheduleTransitionError::{})",
+                    ScheduleTransitionError::OverlappingSchedule.code()
+                );
+            }
+        }
+    }
+
     let now = e.ledger().timestamp();
 
     // Derive a deterministic schedule ID from the creation parameters.
@@ -204,6 +270,16 @@ pub fn create_schedule(
 
     let key = ScheduleKey::RecurringSchedule(schedule_id.clone());
     e.storage().persistent().set(&key, &schedule);
+
+    let mut updated_ids = existing_ids;
+    if updated_ids.len() >= MAX_TRACKED_SCHEDULES_PER_COMPANY {
+        updated_ids.remove(0);
+    }
+    updated_ids.push_back(schedule_id.clone());
+    e.storage().persistent().set(
+        &ScheduleKey::CompanyScheduleIds(company_id.clone()),
+        &updated_ids,
+    );
 
     payroll_events::publish(
         e,

@@ -200,8 +200,9 @@ pub use payroll_upload_checkpoint::{
 /// Payroll approval quorum validation (#697).
 pub mod approval_quorum;
 pub use approval_quorum::{
-    add_approval, initialize_approval_record, validate_quorum_config, validate_quorum_met,
-    ApprovalQuorumError, PayrollApprovalRecord, PayrollQuorumConfig,
+    add_approval, approval_request_state, initialize_approval_record, validate_quorum_config,
+    validate_quorum_met, ApprovalQuorumError, ApprovalRequestState, PayrollApprovalRecord,
+    PayrollQuorumConfig,
 };
 
 /// Cross-currency payout rounding safeguards (#700).

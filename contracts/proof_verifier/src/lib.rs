@@ -13,6 +13,14 @@ use soroban_sdk::{contract, contracterror, contractimpl, contracttype, Bytes, By
 ///    - Violation Result: `verify()` returns `false` (format rejection, not cryptographic)
 ///    - Rationale: Groth16 verification requires exact positional alignment with IC vector
 ///
+/// ## 1a. **Public Input Vector Size Cap**
+///    - `public_inputs.len()` must not exceed [`MAX_PUBLIC_INPUTS`]
+///    - Violation Result: `verify()`/`validate_proof_inputs()` return/err
+///      `ProofError::PublicInputsTooLarge`, checked before any other input
+///      is touched
+///    - Rationale: Bounds the work done on an oversized witness payload
+///      before the exact-count check against the verification key runs
+///
 /// ## 2. **Proof Digest Binding (Reference Mode Only)**
 ///    - When using `verify_with_reference()`, the proof bytes must exactly match the digest stored at registration
 ///    - Format: `sha256(proof) == reference.proof_hash`
@@ -104,6 +112,9 @@ pub enum ProofError {
     InvalidPublicInputCount = 10,
     /// No verification key has been registered in this verifier instance.
     VerifierNotInitialized = 11,
+    /// The proof witness (public input vector) exceeds the maximum
+    /// permitted length.
+    PublicInputsTooLarge = 12,
 }
 
 #[contracttype]
@@ -116,6 +127,19 @@ pub enum DataKey {
 /// Upper bound for a reference lifetime (~30 days of ledgers at 5s each).
 /// Prevents an operator mistake from creating effectively eternal proofs.
 pub const MAX_REFERENCE_TTL_LEDGERS: u32 = 518_400;
+
+/// Upper bound on the number of public inputs (the proof witness) a single
+/// verification call accepts (#1076).
+///
+/// Real circuits used by this contract have a small, fixed number of public
+/// inputs (the mock verification key in tests uses two or three). This cap
+/// is set generously above any realistic circuit's input count so a
+/// legitimate proof never gets close to it, while still rejecting a
+/// pathologically large witness payload outright -- before any digest or
+/// verification work is done on it -- rather than relying solely on the
+/// exact-count check against `vk.ic.len()`, which only runs after the full
+/// input vector has already been received.
+pub const MAX_PUBLIC_INPUTS: u32 = 64;
 
 #[contract]
 pub struct ProofVerifier;
@@ -341,6 +365,10 @@ impl ProofVerifier {
         env: &Env,
         public_inputs: &Vec<BytesN<32>>,
     ) -> Result<VerificationKey, ProofError> {
+        if public_inputs.len() > MAX_PUBLIC_INPUTS {
+            return Err(ProofError::PublicInputsTooLarge);
+        }
+
         let vk: VerificationKey = env
             .storage()
             .persistent()
