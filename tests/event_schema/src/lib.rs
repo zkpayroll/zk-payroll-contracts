@@ -24,6 +24,9 @@
 
 mod support;
 
+mod compatibility;
+mod release_readiness;
+
 mod audit_module;
 mod employer_onboarding;
 mod pause_manager;
