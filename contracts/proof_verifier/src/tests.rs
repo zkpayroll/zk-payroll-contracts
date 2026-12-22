@@ -1214,7 +1214,56 @@ fn test_verify_with_empty_verification_key_is_rejected() {
 }
 
 #[test]
+fn test_validator_rejects_oversized_public_input_vector() {
+    let env = Env::default();
+    let (client, _admin) = setup_initialized_contract(&env);
+
+    let mut inputs: soroban_sdk::Vec<BytesN<32>> = Vec::new(&env);
+    for i in 0..(MAX_PUBLIC_INPUTS + 1) {
+        inputs.push_back(BytesN::from_array(&env, &[i as u8; 32]));
+    }
+
+    assert_eq!(
+        client.try_validate_proof_inputs(&inputs).unwrap_err().unwrap(),
+        ProofError::PublicInputsTooLarge
+    );
+    assert!(!client.verify_payment_proof(&mock_snarkjs_proof(&env), &inputs));
+}
+
+#[test]
+fn test_validator_accepts_public_input_vector_at_the_cap() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(ProofVerifier, ());
+    let client = ProofVerifierClient::new(&env, &contract_id);
+    let admin = soroban_sdk::Address::generate(&env);
+    client.init_verifier_admin(&admin);
+
+    // A verification key whose IC vector matches MAX_PUBLIC_INPUTS inputs.
+    let mut ic: soroban_sdk::Vec<BytesN<64>> = Vec::new(&env);
+    for i in 0..(MAX_PUBLIC_INPUTS + 1) {
+        ic.push_back(BytesN::from_array(&env, &[i as u8; 64]));
+    }
+    let vk = VerificationKey {
+        alpha: BytesN::from_array(&env, &[1u8; 64]),
+        beta: BytesN::from_array(&env, &[2u8; 128]),
+        gamma: BytesN::from_array(&env, &[3u8; 128]),
+        delta: BytesN::from_array(&env, &[4u8; 128]),
+        ic,
+    };
+    client.initialize_verifier(&vk);
+
+    let mut inputs: soroban_sdk::Vec<BytesN<32>> = Vec::new(&env);
+    for i in 0..MAX_PUBLIC_INPUTS {
+        inputs.push_back(BytesN::from_array(&env, &[i as u8; 32]));
+    }
+
+    client.validate_proof_inputs(&inputs);
+}
+
+#[test]
 fn test_validation_error_codes_are_stable_and_data_free() {
     assert_eq!(ProofError::InvalidPublicInputCount as u32, 10);
     assert_eq!(ProofError::VerifierNotInitialized as u32, 11);
+    assert_eq!(ProofError::PublicInputsTooLarge as u32, 12);
 }

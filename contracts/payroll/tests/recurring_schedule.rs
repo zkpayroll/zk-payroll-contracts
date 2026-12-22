@@ -283,6 +283,101 @@ fn test_cannot_transition_finalized_schedule() {
 }
 
 #[test]
+#[should_panic(expected = "Overlapping schedule")]
+fn test_overlapping_schedule_rejected() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let id = e.register(payroll::Payroll, ());
+
+    let admin = Address::generate(&e);
+    let base = 1_000_000u64;
+    e.ledger().set_timestamp(base);
+
+    in_contract(&e, &id, || make_schedule(&e, &admin, base));
+
+    // A second schedule for the same company whose period overlaps the
+    // first (still in Draft, so it still occupies the slot).
+    e.ledger().set_timestamp(base + 1);
+    in_contract(&e, &id, || make_schedule(&e, &admin, base + 86_400 * 10));
+}
+
+#[test]
+fn test_non_overlapping_schedule_accepted() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let id = e.register(payroll::Payroll, ());
+
+    let admin = Address::generate(&e);
+    let base = 1_000_000u64;
+    e.ledger().set_timestamp(base);
+
+    in_contract(&e, &id, || make_schedule(&e, &admin, base));
+
+    // A second schedule for the same company whose period starts after the
+    // first one's period ends.
+    e.ledger().set_timestamp(base + 1);
+    let second = in_contract(&e, &id, || make_schedule(&e, &admin, base + 86_400 * 31));
+
+    let state = in_contract(&e, &id, || get_schedule_state(&e, &second)).unwrap();
+    assert_eq!(state, ScheduleState::Draft);
+}
+
+#[test]
+fn test_overlapping_schedule_allowed_after_cancellation() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let id = e.register(payroll::Payroll, ());
+
+    let admin = Address::generate(&e);
+    let base = 1_000_000u64;
+    e.ledger().set_timestamp(base);
+
+    let first = in_contract(&e, &id, || make_schedule(&e, &admin, base));
+    in_contract(&e, &id, || {
+        transition_schedule(&e, admin.clone(), first.clone(), ScheduleState::Cancelled)
+    });
+
+    // Cancelling the first schedule frees its slot, so a second schedule
+    // with an overlapping period is now accepted.
+    e.ledger().set_timestamp(base + 1);
+    let second = in_contract(&e, &id, || make_schedule(&e, &admin, base + 86_400 * 10));
+
+    let state = in_contract(&e, &id, || get_schedule_state(&e, &second)).unwrap();
+    assert_eq!(state, ScheduleState::Draft);
+}
+
+#[test]
+fn test_overlap_check_is_scoped_per_company() {
+    let e = Env::default();
+    e.mock_all_auths();
+    let id = e.register(payroll::Payroll, ());
+
+    let admin = Address::generate(&e);
+    let base = 1_000_000u64;
+    e.ledger().set_timestamp(base);
+
+    in_contract(&e, &id, || make_schedule(&e, &admin, base));
+
+    // A different company's overlapping period is unaffected.
+    let other_company = BytesN::from_array(&e, &[7u8; 32]);
+    e.ledger().set_timestamp(base + 1);
+    let second = in_contract(&e, &id, || {
+        create_schedule(
+            &e,
+            admin.clone(),
+            other_company.clone(),
+            base,
+            base + 86_400 * 30,
+            base + 86_400 * 28,
+            base + 86_400 * 29,
+        )
+    });
+
+    let state = in_contract(&e, &id, || get_schedule_state(&e, &second)).unwrap();
+    assert_eq!(state, ScheduleState::Draft);
+}
+
+#[test]
 fn test_advance_no_op_for_draft() {
     let e = Env::default();
     e.mock_all_auths();

@@ -171,6 +171,12 @@ pub use treasury_reservation::{
     unreserved_balance, ReservationIssue, ReservationOutcome, TreasuryReservationError,
 };
 
+/// Payroll run release readiness gate (#1244).
+pub mod payroll_release_readiness;
+pub use payroll_release_readiness::{
+    assert_release_ready, check_release_readiness, ReleaseReadiness, ReleaseReadinessError,
+};
+
 /// Fee reserve validation (#255).
 pub mod fee_reserve_validation;
 pub use fee_reserve_validation::{
@@ -194,8 +200,9 @@ pub use payroll_upload_checkpoint::{
 /// Payroll approval quorum validation (#697).
 pub mod approval_quorum;
 pub use approval_quorum::{
-    add_approval, initialize_approval_record, validate_quorum_config, validate_quorum_met,
-    ApprovalQuorumError, PayrollApprovalRecord, PayrollQuorumConfig,
+    add_approval, approval_request_state, initialize_approval_record, validate_quorum_config,
+    validate_quorum_met, ApprovalQuorumError, ApprovalRequestState, PayrollApprovalRecord,
+    PayrollQuorumConfig,
 };
 
 /// Cross-currency payout rounding safeguards (#700).

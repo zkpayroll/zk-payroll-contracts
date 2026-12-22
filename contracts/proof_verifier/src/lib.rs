@@ -104,6 +104,9 @@ pub enum ProofError {
     InvalidPublicInputCount = 10,
     /// No verification key has been registered in this verifier instance.
     VerifierNotInitialized = 11,
+    /// The proof witness (public input vector) exceeds the maximum
+    /// permitted length.
+    PublicInputsTooLarge = 12,
 }
 
 #[contracttype]
@@ -116,6 +119,19 @@ pub enum DataKey {
 /// Upper bound for a reference lifetime (~30 days of ledgers at 5s each).
 /// Prevents an operator mistake from creating effectively eternal proofs.
 pub const MAX_REFERENCE_TTL_LEDGERS: u32 = 518_400;
+
+/// Upper bound on the number of public inputs (the proof witness) a single
+/// verification call accepts (#1076).
+///
+/// Real circuits used by this contract have a small, fixed number of public
+/// inputs (the mock verification key in tests uses two or three). This cap
+/// is set generously above any realistic circuit's input count so a
+/// legitimate proof never gets close to it, while still rejecting a
+/// pathologically large witness payload outright -- before any digest or
+/// verification work is done on it -- rather than relying solely on the
+/// exact-count check against `vk.ic.len()`, which only runs after the full
+/// input vector has already been received.
+pub const MAX_PUBLIC_INPUTS: u32 = 64;
 
 #[contract]
 pub struct ProofVerifier;
@@ -341,6 +357,10 @@ impl ProofVerifier {
         env: &Env,
         public_inputs: &Vec<BytesN<32>>,
     ) -> Result<VerificationKey, ProofError> {
+        if public_inputs.len() > MAX_PUBLIC_INPUTS {
+            return Err(ProofError::PublicInputsTooLarge);
+        }
+
         let vk: VerificationKey = env
             .storage()
             .persistent()

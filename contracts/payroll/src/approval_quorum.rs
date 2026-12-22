@@ -40,6 +40,62 @@ pub struct PayrollQuorumConfig {
     pub expiration_window_secs: u64,
 }
 
+/// Lifecycle state of a payroll approval request, derived from a
+/// [`PayrollApprovalRecord`] and its [`PayrollQuorumConfig`] (#1080).
+///
+/// This is a pure, read-only view: it introduces no new storage and changes
+/// no existing behavior. It exists so a client (dashboard, SDK) can query a
+/// single, explicit state instead of separately inspecting `is_ready`,
+/// `executed`, and the expiration window on every read.
+#[contracttype]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum ApprovalRequestState {
+    /// Collecting approvals; quorum has not yet been met.
+    Pending = 0,
+    /// Quorum has been met but the run has not been executed yet.
+    QuorumMet = 1,
+    /// The approval window expired before quorum was met. Terminal: a new
+    /// approval record must be initialized to try again.
+    Expired = 2,
+    /// Execution has completed. Terminal.
+    Executed = 3,
+}
+
+/// Derive the current [`ApprovalRequestState`] of `record` under `config` at
+/// ledger time `now`.
+///
+/// Precedence (checked in this order):
+/// 1. `Executed` — once executed, a record's state never changes again,
+///    regardless of expiry.
+/// 2. `Expired` — only possible when `config.expiration_window_secs > 0`;
+///    quorum having been met does not prevent expiry from being reported
+///    once the window has passed without execution.
+/// 3. `QuorumMet` — `confirmed_approvers.len() >= config.threshold`.
+/// 4. `Pending` — the default, initial state.
+pub fn approval_request_state(
+    env: &Env,
+    record: &PayrollApprovalRecord,
+    config: &PayrollQuorumConfig,
+) -> ApprovalRequestState {
+    if record.executed {
+        return ApprovalRequestState::Executed;
+    }
+
+    if config.expiration_window_secs > 0 {
+        let now = env.ledger().timestamp();
+        if now > record.created_at + config.expiration_window_secs {
+            return ApprovalRequestState::Expired;
+        }
+    }
+
+    if record.confirmed_approvers.len() >= config.threshold {
+        ApprovalRequestState::QuorumMet
+    } else {
+        ApprovalRequestState::Pending
+    }
+}
+
 /// Tracks approvals collected for a specific payroll run.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -296,6 +352,144 @@ mod tests {
         assert_eq!(
             add_approval(&env, &mut zero, &config, approver1, 1),
             Err(ApprovalQuorumError::SupersededDraftRevision)
+        );
+    }
+
+    // ── ApprovalRequestState (#1080) ────────────────────────────────────
+
+    #[test]
+    fn test_state_starts_pending() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1);
+
+        let config = PayrollQuorumConfig {
+            threshold: 1,
+            approvers,
+            expiration_window_secs: 0,
+        };
+        let record = initialize_approval_record(&env, 200);
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::Pending
+        );
+    }
+
+    #[test]
+    fn test_state_becomes_quorum_met() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1.clone());
+
+        let config = PayrollQuorumConfig {
+            threshold: 1,
+            approvers,
+            expiration_window_secs: 0,
+        };
+        let mut record = initialize_approval_record(&env, 201);
+        add_approval(&env, &mut record, &config, approver1, 0).unwrap();
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::QuorumMet
+        );
+    }
+
+    #[test]
+    fn test_state_executed_takes_priority_over_expiry() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1.clone());
+
+        let config = PayrollQuorumConfig {
+            threshold: 1,
+            approvers,
+            expiration_window_secs: 60,
+        };
+        let mut record = initialize_approval_record(&env, 202);
+        add_approval(&env, &mut record, &config, approver1, 0).unwrap();
+        record.executed = true;
+
+        env.ledger().with_mut(|li| li.timestamp += 3600);
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::Executed
+        );
+    }
+
+    #[test]
+    fn test_state_expires_without_quorum() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let approver2 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1.clone());
+        approvers.push_back(approver2);
+
+        let config = PayrollQuorumConfig {
+            threshold: 2,
+            approvers,
+            expiration_window_secs: 60,
+        };
+        let mut record = initialize_approval_record(&env, 203);
+        add_approval(&env, &mut record, &config, approver1, 0).unwrap();
+
+        env.ledger().with_mut(|li| li.timestamp += 61);
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::Expired
+        );
+    }
+
+    #[test]
+    fn test_state_expires_even_after_quorum_met_if_never_executed() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1.clone());
+
+        let config = PayrollQuorumConfig {
+            threshold: 1,
+            approvers,
+            expiration_window_secs: 60,
+        };
+        let mut record = initialize_approval_record(&env, 204);
+        add_approval(&env, &mut record, &config, approver1, 0).unwrap();
+        assert!(record.is_ready);
+
+        env.ledger().with_mut(|li| li.timestamp += 61);
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::Expired
+        );
+    }
+
+    #[test]
+    fn test_state_no_expiry_configured_never_expires() {
+        let env = Env::default();
+        let approver1 = Address::generate(&env);
+        let mut approvers = Vec::new(&env);
+        approvers.push_back(approver1);
+
+        let config = PayrollQuorumConfig {
+            threshold: 1,
+            approvers,
+            expiration_window_secs: 0,
+        };
+        let record = initialize_approval_record(&env, 205);
+
+        env.ledger().with_mut(|li| li.timestamp += 1_000_000);
+
+        assert_eq!(
+            approval_request_state(&env, &record, &config),
+            ApprovalRequestState::Pending
         );
     }
 }
