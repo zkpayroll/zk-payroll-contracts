@@ -832,7 +832,7 @@ impl AuditModule {
         scope: AuditScope,
     ) -> Result<bool, AuditError> {
         let record = Self::authorize_auditor(&env, auditor.clone())?;
-        Self::verify_scope_for_commitment(scope)?;
+        Self::verify_scope_for_commitment(record.scope, scope)?;
 
         let matched = Self::verify_commitment_inner(
             &env,
@@ -864,7 +864,7 @@ impl AuditModule {
         scope: AuditScope,
     ) -> Result<bool, AuditError> {
         let record = Self::authorize_auditor(&env, auditor.clone())?;
-        Self::verify_scope_for_commitment(scope)?;
+        Self::verify_scope_for_commitment(record.scope, scope)?;
 
         if supplied_key != record.key_bytes {
             return Err(AuditError::InvalidViewKey);
@@ -889,8 +889,13 @@ impl AuditModule {
         Ok(matched)
     }
 
-    fn verify_scope_for_commitment(scope: AuditScope) -> Result<(), AuditError> {
-        if scope == AuditScope::AggregateOnly {
+    fn verify_scope_for_commitment(
+        grant_scope: AuditScope,
+        requested_scope: AuditScope,
+    ) -> Result<(), AuditError> {
+        if requested_scope == AuditScope::AggregateOnly
+            || !scope_within(grant_scope, requested_scope)
+        {
             return Err(AuditError::InsufficientScope);
         }
         Ok(())
@@ -1205,8 +1210,8 @@ impl AuditModule {
         if stored_hash == zero || expected_hash == zero {
             panic!("Metadata hash cannot be all-zero digest");
         }
-        Self::authorize_auditor(&env, auditor.clone())?;
-        Self::verify_scope_for_commitment(scope)?;
+        let record = Self::authorize_auditor(&env, auditor.clone())?;
+        Self::verify_scope_for_commitment(record.scope, scope)?;
 
         let matched = stored_hash == expected_hash;
 
