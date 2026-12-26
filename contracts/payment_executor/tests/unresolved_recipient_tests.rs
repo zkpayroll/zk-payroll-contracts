@@ -110,7 +110,10 @@ fn recipient_without_commitment_is_rejected_without_side_effects() {
     let sys = setup(&env);
     let stranger = Address::generate(&env);
 
-    assert_eq!(pay(&env, &sys, &stranger, 9), Err(PaymentError::RecipientUnresolved));
+    assert_eq!(
+        pay(&env, &sys, &stranger, 9),
+        Err(PaymentError::RecipientUnresolved)
+    );
     assert_nothing_moved(&sys, &stranger);
 }
 
@@ -119,9 +122,13 @@ fn treasury_as_recipient_is_rejected() {
     let env = Env::default();
     let sys = setup(&env);
     let treasury = sys.treasury.clone();
-    sys.commitments.store_commitment(&treasury, &BytesN::from_array(&env, &[7u8; 32]));
+    sys.commitments
+        .store_commitment(&treasury, &BytesN::from_array(&env, &[7u8; 32]));
 
-    assert_eq!(pay(&env, &sys, &treasury, 9), Err(PaymentError::RecipientUnresolved));
+    assert_eq!(
+        pay(&env, &sys, &treasury, 9),
+        Err(PaymentError::RecipientUnresolved)
+    );
     assert_nothing_moved(&sys, &treasury);
 }
 
@@ -130,9 +137,13 @@ fn executor_contract_as_recipient_is_rejected() {
     let env = Env::default();
     let sys = setup(&env);
     let executor = sys.executor.address.clone();
-    sys.commitments.store_commitment(&executor, &BytesN::from_array(&env, &[8u8; 32]));
+    sys.commitments
+        .store_commitment(&executor, &BytesN::from_array(&env, &[8u8; 32]));
 
-    assert_eq!(pay(&env, &sys, &executor, 9), Err(PaymentError::RecipientUnresolved));
+    assert_eq!(
+        pay(&env, &sys, &executor, 9),
+        Err(PaymentError::RecipientUnresolved)
+    );
     assert_eq!(sys.executor.get_total_paid(&sys.company_id), 0);
 }
 
@@ -155,7 +166,10 @@ fn rejected_attempt_does_not_burn_the_nullifier() {
     let employee = Address::generate(&env);
 
     // First attempt fails because the commitment is not registered yet...
-    assert_eq!(pay(&env, &sys, &employee, 4), Err(PaymentError::RecipientUnresolved));
+    assert_eq!(
+        pay(&env, &sys, &employee, 4),
+        Err(PaymentError::RecipientUnresolved)
+    );
     // ...and once it is, the same proof nullifier is still usable.
     register_employee(&sys, &employee, &BytesN::from_array(&env, &[6u8; 32]));
     assert_eq!(pay(&env, &sys, &employee, 4), Ok(()));
@@ -171,9 +185,7 @@ fn recipient_registered_to_another_employer_is_rejected_before_proof_check() {
 
     let other_admin = Address::generate(&env);
     let other_treasury = Address::generate(&env);
-    let other_company_id = sys
-        .registry
-        .register_company(&other_admin, &other_treasury);
+    let other_company_id = sys.registry.register_company(&other_admin, &other_treasury);
     sys.executor.create_period(&other_company_id);
     let tax = Address::generate(&env);
     sys.executor.set_withholding_config(

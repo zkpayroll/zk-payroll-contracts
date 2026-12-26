@@ -342,7 +342,11 @@ impl SalaryCommitmentContract {
     /// employee has no commitment. Legacy commitments report
     /// `COMMITMENT_SCHEME_POSEIDON_V1`.
     pub fn get_commitment_scheme(env: Env, employee: Address) -> Option<u32> {
-        if !env.storage().persistent().has(&DataKey::Commitment(employee.clone())) {
+        if !env
+            .storage()
+            .persistent()
+            .has(&DataKey::Commitment(employee.clone()))
+        {
             return None;
         }
         Some(
@@ -2234,9 +2238,13 @@ mod tests {
         let v1 = stored.version;
 
         let updated = client.update_commitment(&employee, &updated_cmt);
-        assert!(updated.version > v1, "I-V1: version must increase after update");
+        assert!(
+            updated.version > v1,
+            "I-V1: version must increase after update"
+        );
         assert_eq!(
-            updated.version, v1 + 1,
+            updated.version,
+            v1 + 1,
             "I-V1: version must increment by exactly 1"
         );
     }
@@ -2256,9 +2264,13 @@ mod tests {
         let v1 = stored.version;
 
         let rotated = client.rotate_commitment(&employee, &rotated_cmt);
-        assert!(rotated.version > v1, "I-V1: version must increase after rotate");
+        assert!(
+            rotated.version > v1,
+            "I-V1: version must increase after rotate"
+        );
         assert_eq!(
-            rotated.version, v1 + 1,
+            rotated.version,
+            v1 + 1,
             "I-V1: version must increment by exactly 1"
         );
     }
@@ -2284,7 +2296,8 @@ mod tests {
             "I-V1: version must increase after rotate_approved"
         );
         assert_eq!(
-            rotated.version, before_lock + 1,
+            rotated.version,
+            before_lock + 1,
             "I-V1: version must increment by exactly 1"
         );
     }
@@ -2327,7 +2340,11 @@ mod tests {
         // v4: update again
         let v4_c = gen_cmt();
         let c4 = client.update_commitment(&employee, &v4_c);
-        assert_eq!(c4.version, prev_ver + 1, "I-V2: update increments version again");
+        assert_eq!(
+            c4.version,
+            prev_ver + 1,
+            "I-V2: update increments version again"
+        );
 
         // All versions strictly increasing
         assert!(
@@ -2356,7 +2373,10 @@ mod tests {
 
         // Retrieve history; the archived version must match what was recorded
         let history = client.get_commitment_history(&employee);
-        assert!(!history.is_empty(), "I-V3: history must contain archived commit");
+        assert!(
+            !history.is_empty(),
+            "I-V3: history must contain archived commit"
+        );
         let first_snapshot = history.get(0).unwrap();
         assert_eq!(
             first_snapshot.version, v1,
@@ -2389,7 +2409,8 @@ mod tests {
 
         // Version must not reset to 1 or earlier; it continues from v1
         assert_eq!(
-            v2, v1 + 1,
+            v2,
+            v1 + 1,
             "I-V4: version must not reset after upgrade-like state preservation"
         );
         assert!(v2 > v1, "I-V4: version must continue monotonically");
@@ -2446,10 +2467,14 @@ mod tests {
         client.store_commitment(&emp_b, &c_b1);
         let ver_b = client.get_commitment(&emp_b).version;
 
-        assert_eq!(ver_a, 2, "Employee A should have version 2 (store + update)");
+        assert_eq!(
+            ver_a, 2,
+            "Employee A should have version 2 (store + update)"
+        );
         assert_eq!(ver_b, 1, "Employee B should have version 1 (store only)");
         assert_eq!(
-            ver_a, ver_b + 1,
+            ver_a,
+            ver_b + 1,
             "Employee A's version is independent of B's operations"
         );
     }

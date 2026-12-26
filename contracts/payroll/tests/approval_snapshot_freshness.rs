@@ -5,7 +5,10 @@ use payroll::approval_snapshot_freshness::{
 
 #[test]
 fn fresh_and_exact_boundary_snapshots_pass() {
-    assert_eq!(validate_snapshot_freshness(1_000, 1_000, MAX_SNAPSHOT_AGE_SECS), Ok(0));
+    assert_eq!(
+        validate_snapshot_freshness(1_000, 1_000, MAX_SNAPSHOT_AGE_SECS),
+        Ok(0)
+    );
     assert_eq!(
         validate_snapshot_freshness(1_000, 1_000 + MAX_SNAPSHOT_AGE_SECS, MAX_SNAPSHOT_AGE_SECS),
         Ok(MAX_SNAPSHOT_AGE_SECS)
@@ -15,7 +18,11 @@ fn fresh_and_exact_boundary_snapshots_pass() {
 #[test]
 fn expired_snapshot_fails() {
     assert_eq!(
-        validate_snapshot_freshness(1_000, 1_000 + MAX_SNAPSHOT_AGE_SECS + 1, MAX_SNAPSHOT_AGE_SECS),
+        validate_snapshot_freshness(
+            1_000,
+            1_000 + MAX_SNAPSHOT_AGE_SECS + 1,
+            MAX_SNAPSHOT_AGE_SECS
+        ),
         Err(SnapshotFreshnessError::SnapshotExpired)
     );
 }

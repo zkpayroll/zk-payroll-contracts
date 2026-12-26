@@ -255,7 +255,11 @@ impl PaymentExecutor {
             .unwrap();
         let pm_client = PauseManagerClient::new(env, &pm_addr);
         let status = pm_client.get_pause_status();
-        if status.payroll_paused || status.treasury_paused || status.audit_paused || status.admin_paused {
+        if status.payroll_paused
+            || status.treasury_paused
+            || status.audit_paused
+            || status.admin_paused
+        {
             panic!("Payroll operations are paused");
         }
     }

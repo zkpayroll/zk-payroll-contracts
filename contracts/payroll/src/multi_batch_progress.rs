@@ -428,7 +428,13 @@ mod tests {
 
     #[test]
     fn issue_codes_are_stable() {
-        assert_eq!(MultiBatchProgressIssue::AlreadyTerminal.as_str(), "already_terminal");
-        assert_eq!(MultiBatchProgressIssue::ProgressRegression.as_str(), "progress_regression");
+        assert_eq!(
+            MultiBatchProgressIssue::AlreadyTerminal.as_str(),
+            "already_terminal"
+        );
+        assert_eq!(
+            MultiBatchProgressIssue::ProgressRegression.as_str(),
+            "progress_regression"
+        );
     }
 }

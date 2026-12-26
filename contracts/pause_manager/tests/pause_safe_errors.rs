@@ -73,8 +73,14 @@ fn test_pause_and_category_actions_are_allowed_once_initialized() {
         PauseCategory::Audit,
         PauseCategory::Admin,
     ] {
-        assert_eq!(preflight(&client, &PauseAction::PauseCategory(category)), Ok(()));
-        assert_eq!(preflight(&client, &PauseAction::UnpauseCategory(category)), Ok(()));
+        assert_eq!(
+            preflight(&client, &PauseAction::PauseCategory(category)),
+            Ok(())
+        );
+        assert_eq!(
+            preflight(&client, &PauseAction::UnpauseCategory(category)),
+            Ok(())
+        );
     }
     assert_eq!(
         preflight(&client, &PauseAction::Initialize),
@@ -139,7 +145,10 @@ fn test_accept_rotation_reports_specific_errors() {
     let stranger = soroban_sdk::Address::generate(&env);
 
     assert_eq!(
-        preflight(&client, &PauseAction::AcceptOperatorRotation(new_operator.clone())),
+        preflight(
+            &client,
+            &PauseAction::AcceptOperatorRotation(new_operator.clone())
+        ),
         Err(PauseError::NoPendingRotation),
     );
 
@@ -162,7 +171,10 @@ fn test_cancel_rotation_reports_specific_errors() {
     let attacker = soroban_sdk::Address::generate(&env);
 
     assert_eq!(
-        preflight(&client, &PauseAction::CancelOperatorRotation(operator.clone())),
+        preflight(
+            &client,
+            &PauseAction::CancelOperatorRotation(operator.clone())
+        ),
         Err(PauseError::NoPendingRotation),
     );
 
@@ -187,7 +199,10 @@ fn test_preflight_does_not_mutate_pause_or_rotation_state() {
     let before_status = client.get_pause_status();
 
     let _ = preflight(&client, &PauseAction::Pause);
-    let _ = preflight(&client, &PauseAction::AcceptOperatorRotation(new_operator.clone()));
+    let _ = preflight(
+        &client,
+        &PauseAction::AcceptOperatorRotation(new_operator.clone()),
+    );
 
     let after_status = client.get_pause_status();
     assert_eq!(after_status.payroll_paused, before_status.payroll_paused);

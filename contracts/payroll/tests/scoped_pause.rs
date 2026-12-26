@@ -130,14 +130,13 @@ fn test_is_paused_reports_pause_manager_state() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, _token, _employee) = common::setup(&env);
-    let admin = client.get_addresses().admin;
 
     assert!(!client.is_paused());
 
     let pause_manager_id = env.register(PauseManager, ());
     let pause_manager = PauseManagerClient::new(&env, &pause_manager_id);
     pause_manager.initialize(&Address::generate(&env));
-    client.set_pause_manager(&admin, &pause_manager_id);
+    client.set_pause_manager(&pause_manager_id);
 
     assert!(!client.is_paused());
     pause_manager.pause_category(&PauseCategory::Payroll);

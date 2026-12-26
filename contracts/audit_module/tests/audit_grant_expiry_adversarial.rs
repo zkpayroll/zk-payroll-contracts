@@ -5,9 +5,7 @@
 //! turn a live grant into a prunable one. Every case also checks that a
 //! rejected pruning attempt leaves the grant and its lifecycle untouched.
 
-use audit_module::{
-    AuditError, AuditLifecycleStage, AuditModule, AuditModuleClient, AuditScope,
-};
+use audit_module::{AuditError, AuditLifecycleStage, AuditModule, AuditModuleClient, AuditScope};
 use pause_manager::{PauseManager, PauseManagerClient};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, Env};
@@ -36,7 +34,10 @@ fn test_wrong_admin_cannot_prune_another_grantors_expired_key() {
     client.generate_view_key(&auditor, &expiration);
 
     env.ledger().set_sequence_number(expiration + 200);
-    assert_eq!(contract_error(client.try_prune_expired_view_key(&attacker, &auditor, &50)), AuditError::NotKeyGranter);
+    assert_eq!(
+        contract_error(client.try_prune_expired_view_key(&attacker, &auditor, &50)),
+        AuditError::NotKeyGranter
+    );
 
     // The legitimate grantor can still prune; the failed attempt changed nothing.
     assert!(client.try_get_view_key(&auditor).is_ok());
@@ -124,7 +125,12 @@ fn test_pruning_parent_removes_all_delegate_grants() {
     client.delegate_view_key(&auditor, &delegate, &AuditScope::EmployeeList, &expiration);
     // The delegate inherits delegation rights from the parent grant, so a
     // grandchild can exist without the contract admin ever granting it one.
-    client.delegate_view_key(&delegate, &grandchild, &AuditScope::EmployeeList, &expiration);
+    client.delegate_view_key(
+        &delegate,
+        &grandchild,
+        &AuditScope::EmployeeList,
+        &expiration,
+    );
 
     env.ledger().set_sequence_number(expiration + 200);
     client.prune_expired_view_key(&admin, &auditor, &50);
@@ -200,7 +206,9 @@ fn test_paused_contract_rejects_pruning_of_otherwise_prunable_grant() {
     client.set_pause_manager(&admin, &pm_id);
 
     env.ledger().set_sequence_number(expiration + 200);
-    assert!(client.try_prune_expired_view_key(&admin, &auditor, &50).is_err());
+    assert!(client
+        .try_prune_expired_view_key(&admin, &auditor, &50)
+        .is_err());
     assert!(client.try_get_view_key(&auditor).is_ok());
 }
 

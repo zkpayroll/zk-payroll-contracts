@@ -10,7 +10,12 @@ enum FinalityState {
 
 const MIN_CONFIRMATIONS: u32 = 2;
 
-fn is_final(state: FinalityState, confirmations: u32, finalized_ledger: u32, current_ledger: u32) -> bool {
+fn is_final(
+    state: FinalityState,
+    confirmations: u32,
+    finalized_ledger: u32,
+    current_ledger: u32,
+) -> bool {
     state == FinalityState::Finalized
         && confirmations >= MIN_CONFIRMATIONS
         && finalized_ledger > 0

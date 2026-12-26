@@ -67,7 +67,6 @@ pub enum StalledRunRecoveryError {
 
 /// Outcome of a recovery boundary check. Carries only a sanitized error code
 /// and timing fields — never salary, employee, or proof data.
-#[contracttype]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecoveryBoundaryCheck {
     /// `true` when recovery is permitted within the current window.

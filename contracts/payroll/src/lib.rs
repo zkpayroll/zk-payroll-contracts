@@ -21,12 +21,12 @@ use config_audit::{config_keys, no_value_ref, record_config_change, stored_ref, 
 pub mod failure_reasons;
 use failure_reasons::{DryRunArgs, PayrollDryRunReport, PayrollFailureReason};
 
+pub mod payroll_export_integrity;
 pub mod period_boundaries;
 pub mod schedule_timezone_boundaries;
-pub mod payroll_export_integrity;
 pub use period_boundaries::{
-    classify_window, close_boundary_reached, execution_error, ranges_overlap, validate_window_order,
-    PayrollPeriodBoundaryError, PeriodBoundaryPhase,
+    classify_window, close_boundary_reached, execution_error, ranges_overlap,
+    validate_window_order, PayrollPeriodBoundaryError, PeriodBoundaryPhase,
 };
 
 /// Privacy-safe error context filtering for build/contract errors.
@@ -56,9 +56,9 @@ use correction_request_expiry::CorrectionRequestExpiryPolicy;
 pub mod import_source;
 use import_source::{require_authorized_source, validate_source_for_report};
 
+pub mod export_integrity_validation;
 pub mod payroll_period_ownership;
 pub mod settlement_finality;
-pub mod export_integrity_validation;
 pub use payroll_period_ownership::{
     assert_payroll_period_owner, verify_payroll_period_owner, PayrollPeriodOwnership,
 };
@@ -108,9 +108,9 @@ pub use batch_dependency_validation::{
     StepStatus,
 };
 
+pub mod approval_snapshot_freshness;
 /// Draft payroll comparison snapshots (#710).
 pub mod draft_comparison_snapshots;
-pub mod approval_snapshot_freshness;
 pub mod settlement_finality_validation;
 pub use draft_comparison_snapshots::{
     compare_snapshots, create_snapshot, get_change_summary, validate_snapshot_limit,
@@ -149,9 +149,9 @@ pub use payroll_variance::{
 /// Treasury balance reservation checks (#699).
 pub mod treasury_reservation;
 
+pub mod payroll_run_cancellation;
 /// Settlement payout asset guard (#1067).
 pub mod settlement_asset_guard;
-pub mod payroll_run_cancellation;
 pub mod snapshot_freshness_guard;
 pub use settlement_asset_guard::SettlementAssetError;
 
@@ -274,11 +274,10 @@ pub use historic_data_safeguards::{
 /// Temporary approver delegation controls (#636).
 pub mod approver_delegation;
 pub use approver_delegation::{
-    delegate_approver, get_active_delegation, is_delegation_active, require_delegate_authority,
-    resolve_effective_approver, revoke_delegation, validate_delegate_authority,
-    ApproverDelegationRecord, DelegationError, DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
-    resolve_effective_approver, revoke_delegation, ApproverDelegationRecord, DelegationError,
-    DelegationKey, MAX_DELEGATION_DURATION_SECONDS,
+    delegate_approver, expire_delegation, get_active_delegation, is_delegation_active,
+    require_delegate_authority, resolve_effective_approver, revoke_delegation,
+    validate_delegate_authority, ApproverDelegationRecord, DelegationError, DelegationKey,
+    MAX_DELEGATION_DURATION_SECONDS,
 };
 
 /// Payroll run amendment validation (#635).
@@ -309,6 +308,12 @@ pub use commitment_uniqueness::{
     has_duplicate_commitment, require_unique_commitments, CommitmentUniquenessError,
 };
 
+/// Contract event schema version compatibility events and checks (#1249).
+pub mod event_version_compatibility;
+/// Privacy-safe event helpers and redaction types.
+pub mod events;
+/// Treasury balance reconciliation checkpoints and events (#1237).
+pub mod reconciliation;
 /// Settlement timeout recovery boundaries (#1093).
 pub mod settlement_timeout_recovery;
 pub mod timezone_boundary_validation;
@@ -335,8 +340,9 @@ pub use pay_group_effective_date::{
 /// Payout confirmation reconciliation preflight (#784).
 pub mod payout_confirmation;
 pub use payout_confirmation::{
-    ExpectedPayout, PayoutConfirmation, PayoutConfirmationError, PayoutConfirmationStatus,
-    PayoutConfirmationValidation, PayoutReconciliation, require_final_recipient_settlement,
+    require_final_recipient_settlement, ExpectedPayout, PayoutConfirmation,
+    PayoutConfirmationError, PayoutConfirmationStatus, PayoutConfirmationValidation,
+    PayoutReconciliation,
 };
 
 /// Configuration-ledger export consistency validation (#785).
@@ -930,7 +936,7 @@ pub struct DraftRevisionRecord {
     pub parent_revision: Option<u64>,
     pub parent_hash: Option<BytesN<32>>,
     pub content_hash: BytesN<32>,
-    pub invalidation_reason: Option<ApprovalInvalidationReason>,
+    pub invalidation_reason: Option<u32>,
     pub recorded_at: Option<u64>,
 }
 
@@ -1896,6 +1902,8 @@ pub enum DataKey {
     MemoHash(Address, Symbol, BytesN<32>),
     /// Latest accounting reconciliation marker for a payroll run (#722).
     ReconciliationMarker(u64),
+    /// Latest snapshotted draft revision for a run ID used by approval checks.
+    DraftRevisionKey(u64),
     /// Latest stalled-run recovery assessment recorded for a payroll run.
     StalledRunRecoveryMarker(u64),
     /// One-time escalation marker for an expired pending correction request (#716).
@@ -2215,7 +2223,11 @@ impl Payroll {
         let pm_client = PauseManagerClient::new(e, &pm_addr);
         let status = pm_client.get_pause_status();
         // Backward-compatible: global pause or any category pause blocks payroll.
-        if status.payroll_paused || status.treasury_paused || status.audit_paused || status.admin_paused {
+        if status.payroll_paused
+            || status.treasury_paused
+            || status.audit_paused
+            || status.admin_paused
+        {
             panic!("Payroll operations are paused");
         }
         if Self::is_paused_internal(e) {
@@ -3603,9 +3615,7 @@ impl Payroll {
     }
 
     fn is_payroll_run_finalized_internal(e: &Env, run_id: u64) -> bool {
-        e.storage()
-            .persistent()
-            .has(&DataKey::PayrollRun(run_id))
+        e.storage().persistent().has(&DataKey::PayrollRun(run_id))
     }
 
     fn is_retryable_payroll_state_internal(state: PayrollRunState) -> bool {
@@ -3871,7 +3881,7 @@ impl Payroll {
     /// Evaluate retry eligibility and emit a privacy-safe result for
     /// settlement indexers. Use `is_failed_payout_retry_eligible` for a
     /// side-effect-free read.
-    pub fn check_failed_payout_retry_eligibility(
+    pub fn check_payout_retry_eligible(
         e: Env,
         employer: Address,
         batch_root: BytesN<32>,
@@ -4518,8 +4528,7 @@ impl Payroll {
         validate_run_id_checked(run_id)?;
 
         let archived = e.storage().persistent().has(&DataKey::ArchivedRun(run_id))
-            || e
-                .storage()
+            || e.storage()
                 .persistent()
                 .has(&DataKey::ArchiveMarker(run_id));
         if archived {
@@ -4625,10 +4634,7 @@ impl Payroll {
 
     /// Compute the deterministic digest for structured off-chain payroll
     /// metadata. The hash uses a versioned domain separator and canonical XDR.
-    pub fn compute_payroll_metadata_hash(
-        e: Env,
-        metadata: PayrollMetadataPreimage,
-    ) -> BytesN<32> {
+    pub fn compute_payroll_metadata_hash(e: Env, metadata: PayrollMetadataPreimage) -> BytesN<32> {
         let mut preimage = Bytes::from_slice(&e, b"zk-payroll-metadata-v1");
         preimage.append(&metadata.to_xdr(&e));
         e.crypto().sha256(&preimage).into()
@@ -5364,12 +5370,10 @@ impl Payroll {
         e.storage()
             .persistent()
             .set(&DataKey::CancelledBatchRecord(run_id), &cancel_status);
-        e.storage()
-            .persistent()
-            .set(
-                &CancellationReasonKey::CancelledBatchReasonCode(run_id),
-                &reason_code,
-            );
+        e.storage().persistent().set(
+            &CancellationReasonKey::CancelledBatchReasonCode(run_id),
+            &reason_code,
+        );
 
         // Remove the pending run from storage if present
         e.storage().persistent().remove(&pending_key);
@@ -5422,6 +5426,64 @@ impl Payroll {
     /// Alias for cancel_payroll_run_with_reason
     pub fn cancel_payroll_run(e: Env, admin: Address, run_id: u64, reason: Symbol) {
         Self::cancel_payroll_run_with_reason(e, admin, run_id, reason);
+    }
+
+    /// Recover a timed-out pending payroll run within the allowed recovery
+    /// window and transition it to `PayrollRunState::Failed` so it can be
+    /// safely retried (#1093).
+    pub fn recover_timed_out_settlement(
+        e: Env,
+        admin: Address,
+        run_id: u64,
+    ) -> SettlementRecoveryOutcome {
+        Self::require_not_paused(&e);
+        let addrs: ContractAddresses = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Addresses)
+            .expect("Not initialized");
+        if admin != addrs.admin {
+            panic!("Unauthorized");
+        }
+        admin.require_auth();
+
+        let pending: PendingPayrollRun = e
+            .storage()
+            .persistent()
+            .get(&DataKey::PendingRun(run_id))
+            .expect("Pending run not found");
+
+        let state = Self::get_payroll_run_state_internal(&e, run_id);
+        if matches!(
+            state,
+            PayrollRunState::Completed
+                | PayrollRunState::Cancelled
+                | PayrollRunState::Failed
+                | PayrollRunState::Expired
+        ) {
+            panic!("Terminal run cannot be recovered");
+        }
+
+        let boundary = SettlementRecoveryBoundary {
+            timeout_seconds: SETTLEMENT_TIMEOUT_SECONDS,
+            max_window_seconds: MAX_SETTLEMENT_RECOVERY_WINDOW_SECONDS,
+        };
+        if let Err(err) = assert_settlement_recovery_allowed(&e, pending.prepared_at, &boundary) {
+            panic!("Settlement recovery rejected: code {}", err as u32);
+        }
+
+        e.storage()
+            .persistent()
+            .set(&DataKey::PayrollState(run_id), &PayrollRunState::Failed);
+        e.storage()
+            .persistent()
+            .remove(&DataKey::PendingRun(run_id));
+
+        SettlementRecoveryOutcome {
+            run_id,
+            phase: SettlementRecoveryPhase::Recovered,
+            recovered_at: e.ledger().timestamp(),
+        }
     }
 
     /// Hash the complete payroll request used by the idempotent entrypoint.
@@ -6806,7 +6868,9 @@ impl Payroll {
             let delta = (new_total_amount - draft.total_amount).abs();
             e.storage()
                 .persistent()
-                .get::<DataKey, CorrectionAuthorizationLimits>(&DataKey::CorrectionAuthorizationLimits)
+                .get::<DataKey, CorrectionAuthorizationLimits>(
+                    &DataKey::CorrectionAuthorizationLimits,
+                )
                 .filter(|limits| limits.is_effective())
                 .and_then(|limits| {
                     let usage: CorrectionUsage = e
@@ -7214,8 +7278,7 @@ impl Payroll {
             run_id,
             ReconciliationStatus::Reconciled,
         );
-        if let Err(err) = settlement_receipt::consume_settlement_receipt(&e, run_id, &receipt_ref)
-        {
+        if let Err(err) = settlement_receipt::consume_settlement_receipt(&e, run_id, &receipt_ref) {
             panic!("{}", err.message());
         }
     }
@@ -8346,9 +8409,7 @@ impl Payroll {
     }
 
     /// Return the most recently applied organization policy migration.
-    pub fn get_organization_policy_migration(
-        e: Env,
-    ) -> Option<OrganizationPolicyMigrationRecord> {
+    pub fn get_org_policy_migration(e: Env) -> Option<OrganizationPolicyMigrationRecord> {
         e.storage()
             .persistent()
             .get(&DataKey::OrganizationPolicyMigration)
@@ -10817,7 +10878,8 @@ impl Payroll {
         }
         reviewer.require_auth();
 
-        approvals::record_approval(&e, run_id, &reviewer);
+        let draft_rev = approvals::current_draft_revision(&e, run_id);
+        approvals::record_approval(&e, run_id, &reviewer, draft_rev);
 
         let review = RunReview {
             run_id,
@@ -10996,7 +11058,8 @@ impl Payroll {
         }
 
         approvals::remove_approval(&e, run_id, &review.reviewer);
-        approvals::record_approval(&e, run_id, &reviewer);
+        let draft_rev = approvals::current_draft_revision(&e, run_id);
+        approvals::record_approval(&e, run_id, &reviewer, draft_rev);
 
         let superseding = RunReview {
             run_id,
@@ -11238,9 +11301,9 @@ impl Payroll {
             Some(revision) => e
                 .storage()
                 .persistent()
-                .get::<DraftRevisionKey, DraftRevisionRecord>(
-                    &DraftRevisionKey::Revision(draft_id, revision),
-                )
+                .get::<DraftRevisionKey, DraftRevisionRecord>(&DraftRevisionKey::Revision(
+                    draft_id, revision,
+                ))
                 .ok_or(ApprovalInvalidationError::RevisionAncestryMismatch)?,
             None => DraftRevisionRecord {
                 draft_id,
@@ -11268,9 +11331,10 @@ impl Payroll {
                 } else {
                     e.storage()
                         .persistent()
-                        .get::<DraftRevisionKey, DraftRevisionRecord>(
-                            &DraftRevisionKey::Revision(draft_id, parent_revision),
-                        )
+                        .get::<DraftRevisionKey, DraftRevisionRecord>(&DraftRevisionKey::Revision(
+                            draft_id,
+                            parent_revision,
+                        ))
                         .is_some_and(|parent| {
                             parent.draft_id == draft_id
                                 && parent.revision == parent_revision
@@ -11302,7 +11366,7 @@ impl Payroll {
             parent_revision: Some(parent.revision),
             parent_hash: Some(parent.content_hash.clone()),
             content_hash,
-            invalidation_reason: Some(reason),
+            invalidation_reason: Some(reason as u32),
             recorded_at: Some(e.ledger().timestamp()),
         })
     }
@@ -11389,8 +11453,7 @@ impl Payroll {
             .persistent()
             .get(&ApprovalKey::DraftApproval(draft_id))
             .ok_or(ApprovalInvalidationError::ApprovalNotInitialized)?;
-        let current_revision =
-            Self::current_draft_revision_record(e, draft_id, &approval)?;
+        let current_revision = Self::current_draft_revision_record(e, draft_id, &approval)?;
         if expected_parent_revision.is_some_and(|expected| expected != current_revision.revision) {
             return Err(ApprovalInvalidationError::StaleParentRevision);
         }
@@ -11435,11 +11498,7 @@ impl Payroll {
         let next_revision = preflight
             .next_revision
             .expect("Changed revision must have an ancestry record");
-        Self::store_draft_revision_record(
-            e,
-            &preflight.current_revision,
-            &next_revision,
-        );
+        Self::store_draft_revision_record(e, &preflight.current_revision, &next_revision);
         Self::emit_approval_invalidation(e, &preflight.current_revision, &next_revision);
         approval.protected_content_hash = preflight.new_hash;
         approval.current_approvals = 0;
@@ -12020,11 +12079,11 @@ impl Payroll {
             return Err(TreasuryReservationError::AssetNotAllowed);
         }
 
-        let total_balance = match soroban_token::Client::new(&e, &asset).try_balance(&addrs.treasury)
-        {
-            Ok(Ok(balance)) => balance,
-            _ => return Err(TreasuryReservationError::TreasuryUnavailable),
-        };
+        let total_balance =
+            match soroban_token::Client::new(&e, &asset).try_balance(&addrs.treasury) {
+                Ok(Ok(balance)) => balance,
+                _ => return Err(TreasuryReservationError::TreasuryUnavailable),
+            };
         let reserved = Self::get_locked_funds(e.clone(), asset);
         if reserved < 0 {
             return Err(TreasuryReservationError::InvalidReservationState);
@@ -13559,9 +13618,7 @@ pub fn next_run_id_checked(e: &Env) -> Result<u64, PayrollRunIdError> {
         return Err(PayrollRunIdError::RunCounterExhausted);
     }
     let run_id = counter + 1;
-    e.storage()
-        .persistent()
-        .set(&DataKey::RunCounter, &run_id);
+    e.storage().persistent().set(&DataKey::RunCounter, &run_id);
     Ok(run_id)
 }
 
@@ -17010,9 +17067,7 @@ mod tests {
         );
         assert!(result.is_err());
         assert_eq!(payroll_client.get_organization_policy_version(), 1);
-        assert!(payroll_client
-            .get_organization_policy_migration()
-            .is_none());
+        assert!(payroll_client.get_org_policy_migration().is_none());
     }
 
     #[test]
@@ -18459,7 +18514,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 260);
+        let nonce = test_nonce(&env, 250);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18475,7 +18530,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 261);
+        let nonce = test_nonce(&env, 251);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18495,7 +18550,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 262);
+        let nonce = test_nonce(&env, 252);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18514,7 +18569,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 263);
+        let nonce = test_nonce(&env, 253);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 
@@ -18539,7 +18594,7 @@ mod tests {
             setup_simple_payroll(&env);
 
         let (proofs, amounts, employees) = single_payment_batch(&env, &employee, 10_000);
-        let nonce = test_nonce(&env, 264);
+        let nonce = test_nonce(&env, 254);
         let run_id = payroll_client
             .prepare_payroll_run(&proofs, &amounts, &employees, &10_000, &nonce, &None);
 

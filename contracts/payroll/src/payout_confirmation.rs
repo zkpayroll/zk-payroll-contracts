@@ -101,10 +101,7 @@ pub fn validate_transaction_hash_format(
 
     let mut encoded = [0u8; TRANSACTION_HASH_HEX_LEN as usize];
     transaction_hash.copy_into_slice(&mut encoded);
-    if encoded
-        .iter()
-        .any(|byte| !matches!(*byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
-    {
+    if encoded.iter().any(|byte| !byte.is_ascii_hexdigit()) {
         return Err(PayoutConfirmationError::InvalidTransactionHash);
     }
 
@@ -329,13 +326,9 @@ mod tests {
     fn final_recipient_settlement_requires_every_expected_payout() {
         let env = Env::default();
         let expected = payout(&env, 1);
-        let unresolved = reconcile_payout_confirmations(
-            &env,
-            1,
-            &vec![&env, expected.clone()],
-            &Vec::new(&env),
-        )
-        .unwrap();
+        let unresolved =
+            reconcile_payout_confirmations(&env, 1, &vec![&env, expected.clone()], &Vec::new(&env))
+                .unwrap();
         assert_eq!(
             require_final_recipient_settlement(&unresolved),
             Err(PayoutConfirmationError::IncompleteSettlement)
@@ -368,7 +361,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            (report.confirmed_count, report.failed_count, report.pending_count, report.status),
+            (
+                report.confirmed_count,
+                report.failed_count,
+                report.pending_count,
+                report.status
+            ),
             (1, 1, 0, ReconciliationStatus::Failed)
         );
     }

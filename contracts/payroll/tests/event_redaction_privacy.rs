@@ -1,127 +1,52 @@
-//! Privacy-safe event redaction tests.
+//! Privacy-safe event redaction tests using `payroll::events`.
 //!
-//! These tests assert that serialized payroll events and error messages never
-//! leak sensitive payroll data such as salary amounts, employee identifiers,
-//! or proof bytes. They cover:
-//!
-//! * Success: emitted events are redacted before serialization.
-//! * Failure: error paths produce redacted messages.
-//! * Boundary: empty / optional sensitive fields remain redacted.
+//! These tests assert that redacted payroll event payloads only carry opaque
+//! numeric identifiers and ledger timestamps and never contain sensitive
+//! payroll fields (salaries, employee identifiers, or proof bytes).
 
-use payroll::events::{PayrollEvent, PayrollEventKind};
-use payroll::error::PayrollError;
+use payroll::events::{
+    assert_privacy_safe, redact_archival, redact_period_transition, redact_review,
+    RedactedEventData, ARCHIVAL_BLOCKED, HEALTH_SCORED, HEALTH_SCORE_REJECTED, PAYROLL_NS,
+    PERIOD_TRANSITION, PERIOD_TRANSITION_REJECTED, REVIEW_OPENED, REVIEW_RESOLVED,
+};
 
-/// A representative salary amount that must never appear in serialized output.
-const SENSITIVE_SALARY: u64 = 987_654_321;
-
-/// A representative employee identifier that must never appear in serialized output.
-const SENSITIVE_EMPLOYEE_ID: &str = "employee-secret-id-42";
-
-/// Representative proof bytes that must never appear in serialized output.
-const SENSITIVE_PROOF: &[u8] = b"super-secret-proof-bytes";
-
-/// Assert that a serialized string does not contain any sensitive markers.
-fn assert_no_sensitive_data(serialized: &str) {
-    assert!(
-        !serialized.contains(&SENSITIVE_SALARY.to_string()),
-        "serialized output leaked salary amount: {serialized}"
-    );
-    assert!(
-        !serialized.contains(SENSITIVE_EMPLOYEE_ID),
-        "serialized output leaked employee identifier: {serialized}"
-    );
-    assert!(
-        !serialized.contains(&String::from_utf8_lossy(SENSITIVE_PROOF).to_string()),
-        "serialized output leaked proof bytes: {serialized}"
-    );
+#[test]
+fn redacted_review_payload_preserves_only_opaque_identifiers() {
+    let payload = assert_privacy_safe(redact_review(11, 42, 1_700_000_000));
+    assert_eq!(payload, RedactedEventData::new(42, 11, 0, 0, 1_700_000_000));
+    assert_eq!(payload.run_id, 42);
+    assert_eq!(payload.review_id, 11);
+    assert_eq!(payload.from_period, 0);
+    assert_eq!(payload.to_period, 0);
+    assert_eq!(payload.timestamp, 1_700_000_000);
 }
 
 #[test]
-fn success_event_is_redacted() {
-    let event = PayrollEvent::new(PayrollEventKind::SalaryPaid {
-        employee_id: SENSITIVE_EMPLOYEE_ID.to_string(),
-        amount: SENSITIVE_SALARY,
-        proof: SENSITIVE_PROOF.to_vec(),
-    });
-
-    let serialized = event.to_redacted_string();
-    assert_no_sensitive_data(&serialized);
-    // The redacted event should still be well-formed and identify its kind.
-    assert!(serialized.contains("SalaryPaid"));
+fn redacted_archival_payload_zeroes_non_archival_fields() {
+    let payload = assert_privacy_safe(redact_archival(7, 9));
+    assert_eq!(payload, RedactedEventData::new(7, 9, 0, 0, 0));
 }
 
 #[test]
-fn success_event_redacted_json_roundtrip() {
-    let event = PayrollEvent::new(PayrollEventKind::SalaryPaid {
-        employee_id: SENSITIVE_EMPLOYEE_ID.to_string(),
-        amount: SENSITIVE_SALARY,
-        proof: SENSITIVE_PROOF.to_vec(),
-    });
-
-    let serialized = event.to_redacted_json();
-    assert_no_sensitive_data(&serialized);
+fn redacted_period_transition_payload_keeps_only_run_and_periods() {
+    let payload = assert_privacy_safe(redact_period_transition(99, 202601, 202602));
+    assert_eq!(payload, RedactedEventData::new(99, 0, 202601, 202602, 0));
 }
 
 #[test]
-fn failure_error_is_redacted() {
-    let err = PayrollError::InvalidPayment {
-        employee_id: SENSITIVE_EMPLOYEE_ID.to_string(),
-        amount: SENSITIVE_SALARY,
-        reason: "insufficient funds".to_string(),
-    };
-
-    let message = err.to_redacted_string();
-    assert_no_sensitive_data(&message);
-    // The error should still convey the failure category.
-    assert!(message.contains("InvalidPayment"));
-}
-
-#[test]
-fn failure_error_display_is_redacted() {
-    let err = PayrollError::InvalidPayment {
-        employee_id: SENSITIVE_EMPLOYEE_ID.to_string(),
-        amount: SENSITIVE_SALARY,
-        reason: "insufficient funds".to_string(),
-    };
-
-    let message = format!("{err}");
-    assert_no_sensitive_data(&message);
-}
-
-#[test]
-fn boundary_empty_optional_fields_are_redacted() {
-    let event = PayrollEvent::new(PayrollEventKind::SalaryPaid {
-        employee_id: String::new(),
-        amount: 0,
-        proof: Vec::new(),
-    });
-
-    let serialized = event.to_redacted_string();
-    assert_no_sensitive_data(&serialized);
-    assert!(serialized.contains("SalaryPaid"));
-}
-
-#[test]
-fn boundary_empty_optional_fields_redacted_json() {
-    let event = PayrollEvent::new(PayrollEventKind::SalaryPaid {
-        employee_id: String::new(),
-        amount: 0,
-        proof: Vec::new(),
-    });
-
-    let serialized = event.to_redacted_json();
-    assert_no_sensitive_data(&serialized);
-}
-
-#[test]
-fn boundary_error_with_empty_fields_is_redacted() {
-    let err = PayrollError::InvalidPayment {
-        employee_id: String::new(),
-        amount: 0,
-        reason: String::new(),
-    };
-
-    let message = err.to_redacted_string();
-    assert_no_sensitive_data(&message);
-    assert!(message.contains("InvalidPayment"));
+fn event_symbol_constants_fit_soroban_symbol_limit() {
+    let symbols = [
+        PAYROLL_NS,
+        REVIEW_OPENED,
+        REVIEW_RESOLVED,
+        ARCHIVAL_BLOCKED,
+        HEALTH_SCORED,
+        HEALTH_SCORE_REJECTED,
+        PERIOD_TRANSITION,
+        PERIOD_TRANSITION_REJECTED,
+    ];
+    for sym in symbols {
+        assert!(!sym.is_empty());
+        assert!(sym.len() <= 32, "symbol exceeds Soroban limit: {sym}");
+    }
 }

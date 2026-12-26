@@ -266,9 +266,9 @@ fn test_approval_against_current_revision_succeeds() {
         &2u32,
     );
     let signer = Address::generate(&ctx.env);
-    let state = ctx
-        .payroll()
-        .submit_draft_approval(&signer, &draft_id, &draft.protected_content_hash);
+    let state =
+        ctx.payroll()
+            .submit_draft_approval(&signer, &draft_id, &draft.protected_content_hash);
 
     assert_eq!(state.current_approvals, 1);
     assert_eq!(state.signers.len(), 1);

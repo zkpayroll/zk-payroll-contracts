@@ -34,11 +34,11 @@ fn setup_system<'a>(
 ) {
     env.mock_all_auths();
 
-    let executor_id = env.register_contract(None, PaymentExecutor);
-    let registry_id = env.register_contract(None, PayrollRegistry);
-    let commitment_id = env.register_contract(None, SalaryCommitmentContract);
-    let verifier_id = env.register_contract(None, ProofVerifier);
-    let token_id = env.register_contract(None, Token);
+    let executor_id = env.register(PaymentExecutor, ());
+    let registry_id = env.register(PayrollRegistry, ());
+    let commitment_id = env.register(SalaryCommitmentContract, ());
+    let verifier_id = env.register(ProofVerifier, ());
+    let token_id = env.register(Token, ());
 
     let executor = PaymentExecutorClient::new(env, &executor_id);
     let registry = PayrollRegistryClient::new(env, &registry_id);
@@ -80,13 +80,7 @@ fn setup_system<'a>(
         &0i128,
     );
 
-    (
-        executor,
-        registry,
-        company_id,
-        admin,
-        treasury,
-    )
+    (executor, registry, company_id, admin, treasury)
 }
 
 #[test]
@@ -119,12 +113,18 @@ fn test_validate_payout_against_reserved_funds_exceeds_rejected() {
     // Payout 1 unit above reserved funds -> rejected
     let res = executor.try_validate_payout_reserve(&company_id, &100_001);
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::PayoutExceedsReservedFunds);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::PayoutExceedsReservedFunds
+    );
 
     // Substantially higher payout -> rejected
     let res = executor.try_validate_payout_reserve(&company_id, &250_000);
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::PayoutExceedsReservedFunds);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::PayoutExceedsReservedFunds
+    );
 }
 
 #[test]
@@ -139,17 +139,26 @@ fn test_validate_payout_boundary_zero_and_negative() {
     // Any positive payout when 0 is reserved -> rejected
     let res = executor.try_validate_payout_reserve(&company_id, &1);
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::PayoutExceedsReservedFunds);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::PayoutExceedsReservedFunds
+    );
 
     // Negative payout -> rejected as InvalidReservedAmount
     let res = executor.try_validate_payout_reserve(&company_id, &-500);
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::InvalidReservedAmount);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::InvalidReservedAmount
+    );
 
     // Setting negative reserved funds -> rejected
     let res = executor.try_set_reserved_funds(&company_id, &-1000);
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::InvalidReservedAmount);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::InvalidReservedAmount
+    );
 }
 
 #[test]
@@ -166,10 +175,34 @@ fn test_batch_payout_respects_reserved_funds() {
     let employees = Vec::from_array(&env, [emp1, emp2]);
     let amounts_exceeding = Vec::from_array(&env, [1_500i128, 600i128]); // sum = 2_100 > 2_000
 
-    let dummy_a = Vec::from_array(&env, [BytesN::from_array(&env, &[0u8; 64]), BytesN::from_array(&env, &[0u8; 64])]);
-    let dummy_b = Vec::from_array(&env, [BytesN::from_array(&env, &[0u8; 128]), BytesN::from_array(&env, &[0u8; 128])]);
-    let dummy_c = Vec::from_array(&env, [BytesN::from_array(&env, &[0u8; 64]), BytesN::from_array(&env, &[0u8; 64])]);
-    let dummy_nullifiers = Vec::from_array(&env, [BytesN::from_array(&env, &[1u8; 32]), BytesN::from_array(&env, &[2u8; 32])]);
+    let dummy_a = Vec::from_array(
+        &env,
+        [
+            BytesN::from_array(&env, &[0u8; 64]),
+            BytesN::from_array(&env, &[0u8; 64]),
+        ],
+    );
+    let dummy_b = Vec::from_array(
+        &env,
+        [
+            BytesN::from_array(&env, &[0u8; 128]),
+            BytesN::from_array(&env, &[0u8; 128]),
+        ],
+    );
+    let dummy_c = Vec::from_array(
+        &env,
+        [
+            BytesN::from_array(&env, &[0u8; 64]),
+            BytesN::from_array(&env, &[0u8; 64]),
+        ],
+    );
+    let dummy_nullifiers = Vec::from_array(
+        &env,
+        [
+            BytesN::from_array(&env, &[1u8; 32]),
+            BytesN::from_array(&env, &[2u8; 32]),
+        ],
+    );
 
     // Batch exceeding reserved funds -> rejected with PayoutExceedsReservedFunds
     let res = executor.try_execute_batch_payroll(
@@ -183,5 +216,8 @@ fn test_batch_payout_respects_reserved_funds() {
         &1u32,
     );
     assert!(res.is_err());
-    assert_eq!(res.unwrap_err().unwrap(), PaymentError::PayoutExceedsReservedFunds);
+    assert_eq!(
+        res.unwrap_err().unwrap(),
+        PaymentError::PayoutExceedsReservedFunds
+    );
 }

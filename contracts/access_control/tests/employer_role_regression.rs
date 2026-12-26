@@ -13,7 +13,7 @@ use access_control::{
     get_pending_transfer, is_active_employer, propose_employer_role_transfer, register_employer,
     require_active_employer, revoke_employer_role, EmployerRoleError,
 };
-use soroban_sdk::testutils::Address as _;
+use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::{Address, Env};
 
 fn setup() -> (Env, u64, Address) {
@@ -89,9 +89,9 @@ fn an_accepted_transfer_cannot_be_replayed() {
     propose_employer_role_transfer(&env, company_id, &employer, &incoming);
     accept_employer_role_transfer(&env, company_id, &incoming);
 
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         accept_employer_role_transfer(&env, company_id, &incoming);
-    });
+    }));
     assert!(result.is_err(), "acceptance must not be replayable");
     assert_eq!(get_employer_role(&env, company_id).employer, incoming);
 }
@@ -110,9 +110,9 @@ fn cancellation_clears_only_the_pending_transfer() {
     assert!(!record.revoked);
     assert!(is_active_employer(&env, company_id, &employer));
 
-    let replay = std::panic::catch_unwind(|| {
+    let replay = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         cancel_employer_role_transfer(&env, company_id, &employer);
-    });
+    }));
     assert!(replay.is_err(), "cancellation must not be replayable");
 }
 
@@ -129,9 +129,9 @@ fn revocation_preserves_the_employer_record_and_blocks_authorization() {
     assert_eq!(record.last_changed_at, 400);
     assert!(!is_active_employer(&env, company_id, &employer));
 
-    let result = std::panic::catch_unwind(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         require_active_employer(&env, company_id, &employer);
-    });
+    }));
     assert!(result.is_err(), "revoked employer must not be authorized");
 }
 

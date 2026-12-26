@@ -527,15 +527,15 @@ fn test_adjacent_period_queries_keep_audit_entries_in_scope() {
     let first_period = client.query_by_period(&company_id, &period_start, &(period_start + 1));
     let adjacent_period =
         client.query_by_period(&company_id, &(period_start + 2), &(period_start + 3));
-    let outside_period = client.query_by_period(
-        &company_id,
-        &(period_start + 3),
-        &(period_start + 3),
-    );
+    let outside_period =
+        client.query_by_period(&company_id, &(period_start + 3), &(period_start + 3));
 
     assert_eq!(first_period.entries.len(), 2);
     assert_eq!(first_period.entries.get(0).unwrap().timestamp, period_start);
-    assert_eq!(first_period.entries.get(1).unwrap().timestamp, period_start + 1);
+    assert_eq!(
+        first_period.entries.get(1).unwrap().timestamp,
+        period_start + 1
+    );
     assert_eq!(adjacent_period.entries.len(), 1);
     assert_eq!(
         adjacent_period.entries.get(0).unwrap().timestamp,
@@ -1542,7 +1542,10 @@ fn test_prune_expired_view_key_before_grace_period_fails() {
     // pruning must be rejected so the record remains available.
     env.ledger().set_sequence_number(expiration + retention - 1);
     let result = client.try_prune_expired_view_key(&admin, &auditor, &retention);
-    assert_eq!(result.unwrap_err().unwrap(), AuditError::GrantNotYetPrunable);
+    assert_eq!(
+        result.unwrap_err().unwrap(),
+        AuditError::GrantNotYetPrunable
+    );
 
     // The record must still be readable — pruning did not happen.
     assert!(client.try_get_view_key(&auditor).is_ok());

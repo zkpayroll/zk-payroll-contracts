@@ -173,11 +173,7 @@ fn a_clearing_attempt_is_rejected_and_later_updates_reach_only_new_records() {
         client.try_set_retention_override(&COMPANY, &RecordType::ChallengeRecord, &0u64),
         Err(Ok(RetentionError::RetentionWindowShortened))
     );
-    client.set_retention_override(
-        &COMPANY,
-        &RecordType::ChallengeRecord,
-        &(extended + 100),
-    );
+    client.set_retention_override(&COMPANY, &RecordType::ChallengeRecord, &(extended + 100));
     let new = client.register_record(&COMPANY, &2u64, &RecordType::ChallengeRecord);
 
     assert_eq!(old.eligible_after, now + extended);
@@ -439,24 +435,20 @@ fn only_the_authorized_admin_can_extend_the_retention_window() {
         },
     }]);
     assert_eq!(
-        client.try_set_retention_override(
-            &COMPANY,
-            &RecordType::FinalizedBatch,
-            &extended
-        ),
+        client.try_set_retention_override(&COMPANY, &RecordType::FinalizedBatch, &extended),
         Ok(Ok(()))
     );
 
     env.set_auths(&[]);
-    let unauthorized = client.try_set_retention_override(
-        &COMPANY,
-        &RecordType::FinalizedBatch,
-        &(extended + 1),
-    );
+    let unauthorized =
+        client.try_set_retention_override(&COMPANY, &RecordType::FinalizedBatch, &(extended + 1));
     assert!(matches!(unauthorized, Err(Err(_))));
 
     env.mock_all_auths();
-    assert_eq!(window_now(&env, &client, 1), extended);
+    assert_eq!(
+        crate::policy_error_tests::window_now(&env, &client, 1),
+        extended
+    );
 }
 
 #[test]

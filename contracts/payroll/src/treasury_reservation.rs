@@ -238,10 +238,16 @@ mod safe_error_tests {
         assert_eq!(TreasuryReservationError::NotInitialized as u32, 8600);
         assert_eq!(TreasuryReservationError::AssetNotAllowed as u32, 8601);
         assert_eq!(TreasuryReservationError::NonPositiveAmount as u32, 8602);
-        assert_eq!(TreasuryReservationError::InsufficientUnreserved as u32, 8603);
+        assert_eq!(
+            TreasuryReservationError::InsufficientUnreserved as u32,
+            8603
+        );
         assert_eq!(TreasuryReservationError::TreasuryUnavailable as u32, 8604);
         assert_eq!(TreasuryReservationError::ReservationNotFound as u32, 8605);
-        assert_eq!(TreasuryReservationError::InvalidReservationState as u32, 8606);
+        assert_eq!(
+            TreasuryReservationError::InvalidReservationState as u32,
+            8606
+        );
         assert_eq!(
             TreasuryReservationError::UnauthorizedReservationChange as u32,
             8607

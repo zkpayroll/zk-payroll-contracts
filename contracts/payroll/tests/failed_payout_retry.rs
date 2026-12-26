@@ -59,7 +59,7 @@ fn failed_incomplete_payout_checkpoint_can_be_explicitly_resumed() {
     );
 
     let event_count = env.events().all().events().len();
-    assert!(client.check_failed_payout_retry_eligibility(
+    assert!(client.check_payout_retry_eligible(
         &employer,
         &batch_root,
         &asset,
@@ -82,7 +82,7 @@ fn failed_incomplete_payout_checkpoint_can_be_explicitly_resumed() {
     assert_eq!(resumed.state, BatchCheckpointState::Resumed);
     assert!(!resumed.failed);
     let event_count = env.events().all().events().len();
-    assert!(!client.check_failed_payout_retry_eligibility(
+    assert!(!client.check_payout_retry_eligible(
         &employer,
         &batch_root,
         &asset,

@@ -45,7 +45,9 @@ fn propose_emits_company_admin_proposed() {
 
     client.propose_admin_rotation(&company_id, &admin, &new_admin);
 
-    assert!(topic_names(&env).iter().any(|name| name == "CompanyAdminProposed"));
+    assert!(topic_names(&env)
+        .iter()
+        .any(|name| name == "CompanyAdminProposed"));
 }
 
 #[test]
@@ -60,7 +62,9 @@ fn accept_emits_company_admin_rotated() {
 
     client.accept_admin_rotation(&company_id, &new_admin);
 
-    assert!(topic_names(&env).iter().any(|name| name == "CompanyAdminRotated"));
+    assert!(topic_names(&env)
+        .iter()
+        .any(|name| name == "CompanyAdminRotated"));
 }
 
 #[test]
@@ -75,7 +79,9 @@ fn cancel_emits_rotation_cancelled() {
 
     client.cancel_admin_rotation(&company_id, &admin);
 
-    assert!(topic_names(&env).iter().any(|name| name == "CompanyAdminRotCancelled"));
+    assert!(topic_names(&env)
+        .iter()
+        .any(|name| name == "CompanyAdminRotCancelled"));
 }
 
 #[test]
@@ -91,5 +97,7 @@ fn non_admin_proposal_is_rejected_and_emits_nothing() {
     let result = client.try_propose_admin_rotation(&company_id, &attacker, &new_admin);
 
     assert!(result.is_err());
-    assert!(!topic_names(&env).iter().any(|name| name == "CompanyAdminProposed"));
+    assert!(!topic_names(&env)
+        .iter()
+        .any(|name| name == "CompanyAdminProposed"));
 }

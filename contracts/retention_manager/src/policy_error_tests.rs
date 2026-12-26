@@ -39,7 +39,7 @@ fn pause(
 }
 
 /// The window a record registered right now would get.
-fn window_now(env: &Env, client: &RetentionManagerContractClient, id: u64) -> u64 {
+pub(crate) fn window_now(env: &Env, client: &RetentionManagerContractClient, id: u64) -> u64 {
     let record = client.register_record(&COMPANY, &id, &KIND);
     let _ = env;
     record.eligible_after - record.registered_at

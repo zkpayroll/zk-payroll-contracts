@@ -76,7 +76,7 @@ pub enum ErrorContextFilterError {
 ///   always redacted.
 /// - Proof/commitment keys (`proof`, `commitment`, `nullifier`, `hash`, ...)
 ///   are always redacted.
-pub fn is_sensitive_context_key(key: &Symbol) -> bool {
+pub fn is_sensitive_context_key(e: &Env, key: &Symbol) -> bool {
     // Symbols are compared against short static names. We avoid allocating
     // strings and never echo the key itself into any error output.
     let sensitive: [&str; 18] = [
@@ -100,7 +100,7 @@ pub fn is_sensitive_context_key(key: &Symbol) -> bool {
         "account",
     ];
     for name in sensitive.iter() {
-        if key == &Symbol::new(&key.env(), name) {
+        if key == &Symbol::new(e, name) {
             return true;
         }
     }
@@ -121,19 +121,16 @@ pub fn is_sensitive_context_key(key: &Symbol) -> bool {
 /// The returned payload never contains salary amounts, employee identifiers,
 /// or proof/commitment data, so it is safe to surface to integrators and to
 /// include in logs.
-pub fn redact_sensitive_error_context(
-    e: &Env,
-    fields: Vec<ErrorContext>,
-) -> ErrorContextFilter {
+pub fn redact_sensitive_error_context(e: &Env, fields: Vec<ErrorContext>) -> ErrorContextFilter {
     let mut safe = Vec::new(e);
     let mut redacted_count = 0u32;
 
     let limit = fields.len().min(MAX_ERROR_CONTEXT_FIELDS);
     for i in 0..limit {
         let field = fields.get(i).unwrap();
-        if is_sensitive_context_key(&field.key) {
-            redacted_count += 1;
-        } else if field.value.len() > MAX_ERROR_CONTEXT_VALUE_BYTES {
+        if is_sensitive_context_key(e, &field.key)
+            || field.value.len() > MAX_ERROR_CONTEXT_VALUE_BYTES
+        {
             redacted_count += 1;
         } else {
             safe.push_back(field);

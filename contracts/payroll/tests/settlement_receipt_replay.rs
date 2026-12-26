@@ -215,10 +215,10 @@ fn consumption_event_and_errors_carry_no_receipt_material() {
     {
         let xdr::ContractEventBody::V0(body) = &ev.body;
         if body.topics.get(1) == Some(&marker) {
-            assert!(!body.topics.iter().any(|t| *t == receipt_val));
+            assert!(!body.topics.contains(&receipt_val));
             assert_ne!(body.data, receipt_val);
             if let xdr::ScVal::Vec(Some(items)) = &body.data {
-                assert!(!items.iter().any(|v| *v == receipt_val));
+                assert!(!items.contains(&receipt_val));
             }
         }
     }
