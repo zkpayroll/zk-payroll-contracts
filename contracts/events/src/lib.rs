@@ -2431,3 +2431,62 @@ pub fn emit_run_reserve_partially_released(e: &Env, run_id: u64, fully_released:
         (run_id, fully_released),
     );
 }
+
+/// Emitted when an asset decimal precision constraint is updated or cleared
+/// (#1221). Carries only the pinned precision (or `None` when cleared) and
+/// ledger timestamp; salary, employee, and proof data are omitted.
+pub fn emit_asset_decimal_precision_updated(e: &Env, decimals: Option<u32>, updated_at: u64) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "asset_decimal_precision_updated"),
+        ),
+        (decimals, updated_at),
+    );
+}
+
+/// Emitted when an asset decimal precision constraint check completes (#1221).
+/// Carries only expected/actual precision metadata, compatibility flag, and
+/// timestamp without exposing payroll or employee details.
+pub fn emit_asset_decimal_precision_checked(
+    e: &Env,
+    expected_decimals: Option<u32>,
+    actual_decimals: Option<u32>,
+    compatible: bool,
+    checked_at: u64,
+) {
+    publish(
+        e,
+        (
+            payroll_topic(),
+            Symbol::new(e, "asset_decimal_precision_checked"),
+        ),
+        (expected_decimals, actual_decimals, compatible, checked_at),
+    );
+}
+
+#[cfg(all(test, feature = "testutils"))]
+mod asset_decimal_precision_event_tests {
+    use super::*;
+    use soroban_sdk::{contract, contractimpl, testutils::Events as _};
+
+    #[contract]
+    struct DummyContract;
+
+    #[contractimpl]
+    impl DummyContract {}
+
+    #[test]
+    fn emits_asset_decimal_precision_updated_and_checked_events() {
+        let env = Env::default();
+        let contract = env.register(DummyContract, ());
+        env.as_contract(&contract, || {
+            emit_asset_decimal_precision_updated(&env, Some(7), 123);
+            emit_asset_decimal_precision_checked(&env, Some(7), Some(7), true, 124);
+            emit_asset_decimal_precision_checked(&env, Some(7), Some(6), false, 125);
+            emit_asset_decimal_precision_updated(&env, None, 126);
+        });
+        assert_eq!(env.events().all().events().len(), 4);
+    }
+}

@@ -247,3 +247,17 @@ fn run_preparation_rejects_a_precision_mismatch() {
     client.set_payment_asset_decimals(&admin, &7);
     assert!(prepare(&env, &client, &employee, 2).is_some());
 }
+
+#[test]
+fn setting_and_clearing_precision_pin_emits_events() {
+    use soroban_sdk::testutils::Events as _;
+
+    let env = Env::default();
+    let (client, admin, _sac) = setup_with_sac(&env);
+
+    client.set_payment_asset_decimals(&admin, &7);
+    assert!(!env.events().all().events().is_empty());
+
+    client.clear_payment_asset_decimals(&admin);
+    assert!(!env.events().all().events().is_empty());
+}
